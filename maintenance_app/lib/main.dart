@@ -6,7 +6,6 @@ import './core/l10n/app_localizations.dart';
 import './features/auth/logic/language_cubit.dart';
 import './features/auth/logic/session_cubit.dart';
 import './core/di/odoo_cubit.dart';
-import './core/di/timer_service.dart';
 import './features/auth/ui/screens/splash_screen.dart';
 import './core/theme/app_theme.dart';
 

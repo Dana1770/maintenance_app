@@ -38,7 +38,7 @@ dev_dependencies:
 flutter_icons:
   android: true
   ios: true
-  image_path: assets/maintenance.jpg
+  image_path: assets/app_icon.png
 
 flutter:
   uses-material-design: true
@@ -46,3 +46,4 @@ flutter:
     - assets/
     - assets/technician.png
     - assets/promo_banner.png
+    - assets/app_icon.png

@@ -8,6 +8,8 @@ import '../../../auth/logic/language_cubit.dart';
 import '../../../auth/logic/session_cubit.dart';
 import '../../../../core/di/odoo_cubit.dart';
 import '../../../../core/l10n/app_localizations.dart';
+import './about_screen.dart';
+import './terms_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -43,7 +45,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final session = context.read<SessionCubit>();
     final l = AppLocalizations.of(context);
 
-    // Save photo path to DB immediately
     await session.updateProfile(
       newName     : session.name,
       newPhone    : session.phone,
@@ -67,7 +68,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final error = await session.updateProfile(
       newName     : _nameCtrl.text.trim(),
       newPhone    : _phoneCtrl.text.trim(),
-      newPhotoPath: session.photoPath, // keep existing photo
+      newPhotoPath: session.photoPath,
     );
 
     if (!mounted) return;
@@ -79,7 +80,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ));
     } else {
-      setState(() => _isEditing = false);
+      setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(l.t('profile_updated'),
             style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
@@ -96,127 +97,165 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final session = context.watch<SessionCubit>();
     final lang    = context.watch<LanguageCubit>();
 
-    // Sync controllers when not editing
-    if (!_isEditing) {
-      _nameCtrl.text  = session.name;
-      _phoneCtrl.text = session.phone;
-    }
 
-    // Resolve photo widget
-    Widget photoWidget;
+
+    // Avatar widget
+    Widget avatarInner;
     if (session.photoPath.isNotEmpty && File(session.photoPath).existsSync()) {
-      photoWidget = Image.file(File(session.photoPath), fit: BoxFit.cover);
+      avatarInner = Image.file(File(session.photoPath), fit: BoxFit.cover);
     } else {
-      photoWidget = Image.network(
-        'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=200&h=200&fit=crop&crop=face',
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => Container(
-            color: Colors.grey.shade200,
-            child: const Icon(Icons.person, size: 50, color: Colors.grey)),
+      avatarInner = Container(
+        color: const Color(0xFFFFE0B2),
+        child: const Icon(Icons.person, size: 52, color: Color(0xFFFF9800)),
       );
     }
 
     return Scaffold(
-      backgroundColor: AppTheme.background,
+      backgroundColor: const Color(0xFFF5F6FA),
       appBar: AppBar(
-        backgroundColor: AppTheme.background, elevation: 0,
-        leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios, size: 18),
-            onPressed: () => Navigator.pop(context)),
-        title: Text(l.t('profile'),
-            style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+        backgroundColor: const Color(0xFFF5F6FA),
+        elevation: 0,
+        automaticallyImplyLeading: false,
+        title: Text(
+          l.t('profile'),
+          style: GoogleFonts.inter(
+              fontSize: 18, fontWeight: FontWeight.w700, color: const Color(0xFF1A1A2E)),
+        ),
         centerTitle: true,
         actions: [
-          TextButton(
-            onPressed: () => _isEditing ? _save() : setState(() => _isEditing = true),
-            child: Text(_isEditing ? l.t('save') : l.t('edit'),
-                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.primary)),
+          IconButton(
+            icon: const Icon(Icons.save_outlined, color: Color(0xFF1A1A2E)),
+            onPressed: _save,
           ),
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Avatar ──────────────────────────────────────────────────
+
+            // ── Avatar ───────────────────────────────────────────────────
             Center(
               child: Stack(
                 children: [
                   Container(
-                    width: 90, height: 90,
+                    width: 100, height: 100,
                     decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppTheme.primary, width: 3)),
-                    child: ClipOval(child: photoWidget),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFFFF9800), width: 3),
+                    ),
+                    child: ClipOval(child: avatarInner),
                   ),
-                  // Camera button always visible so user can change photo anytime
                   Positioned(
                     bottom: 0, right: 0,
                     child: GestureDetector(
                       onTap: _pickImage,
                       child: Container(
-                          width: 28, height: 28,
-                          decoration: const BoxDecoration(
-                              color: AppTheme.primary, shape: BoxShape.circle),
-                          child: const Icon(Icons.camera_alt, size: 14, color: Colors.white)),
+                        width: 28, height: 28,
+                        decoration: const BoxDecoration(
+                            color: AppTheme.primary, shape: BoxShape.circle),
+                        child: const Icon(Icons.camera_alt, size: 14, color: Colors.white),
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-
-            // ── Name ────────────────────────────────────────────────────
-            Center(
-              child: _isEditing
-                  ? SizedBox(
-                  width: 220,
-                  child: TextField(
-                    controller: _nameCtrl,
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark),
-                    decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.zero, border: InputBorder.none),
-                  ))
-                  : Text(session.name,
-                  style: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-            ),
-            const SizedBox(height: 4),
-            Center(child: Text(l.t('personal_info'),
-                style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey))),
-            const SizedBox(height: 24),
-
-            // ── Phone (editable) ─────────────────────────────────────────
-            _infoCard(icon: Icons.phone_outlined, label: l.t('phone'),
-                ctrl: _phoneCtrl, kb: TextInputType.phone),
-            const SizedBox(height: 10),
-
-
-
-            // ── Settings ─────────────────────────────────────────────────
-            Text(l.t('settings'),
-                style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
             const SizedBox(height: 14),
 
-            GestureDetector(
-                onTap: () => _showLangPicker(context, lang, l),
-                child: _row(icon: Icons.language_outlined, label: l.t('language'),
-                    trailing: lang.currentLanguageName)),
-            _div(),
-            _row(icon: Icons.notifications_outlined,       label: l.t('notifications')),
-            _div(),
-            _row(icon: Icons.info_outline,                 label: l.t('about_app')),
-            _div(),
-            _row(icon: Icons.confirmation_number_outlined, label: l.t('tickets')),
-            _div(),
-            _row(icon: Icons.history_outlined,             label: l.t('previous_tasks')),
+            // ── Name ─────────────────────────────────────────────────────
+            Center(
+              child: SizedBox(
+                width: 220,
+                child: TextField(
+                  controller: _nameCtrl,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF1A1A2E)),
+                  decoration: const InputDecoration(
+                      isDense: true, contentPadding: EdgeInsets.zero, border: InputBorder.none),
+                ),
+              )
+            ),
+            const SizedBox(height: 4),
+            Center(
+              child: Text(l.t('personal_info'),
+                  style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF9CA3AF))),
+            ),
+            const SizedBox(height: 24),
 
+            // ── Phone card (editable) ─────────────────────────────────────
+            _infoCard(
+              icon: Icons.phone_outlined,
+              label: l.t('phone'),
+              ctrl: _phoneCtrl,
+              kb: TextInputType.phone,
+            ),
+            const SizedBox(height: 12),
+
+            // ── Email card (read-only) ────────────────────────────────────
+            _readonlyCard(
+              icon: Icons.email_outlined,
+              label: l.t('email'),
+              value: session.email.isNotEmpty ? session.email : l.t('no_email_added'),
+              isEmpty: session.email.isEmpty,
+            ),
+            const SizedBox(height: 12),
+
+            // ── ID Code card (read-only) ──────────────────────────────────
+            _readonlyCard(
+              icon: Icons.badge_outlined,
+              label: l.t('id_code'),
+              value: session.idCode.isNotEmpty
+                  ? '#${session.idCode}'
+                  : l.t('no_id_code'),
+              isEmpty: session.idCode.isEmpty,
+            ),
+            const SizedBox(height: 28),
+
+            // ── Settings label ────────────────────────────────────────────
+            Text(l.t('settings'),
+                style: GoogleFonts.inter(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF1A1A2E))),
+            const SizedBox(height: 14),
+
+            // ── Each settings row in its own card ─────────────────────────
+            _settingsCard(
+              onTap: () => _showLangPicker(context, lang, l),
+              child: _row(
+                icon: Icons.language_outlined,
+                label: l.t('language'),
+                trailing: lang.currentLanguageName,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _settingsCard(
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const AboutScreen())),
+              child: _row(icon: Icons.info_outline, label: l.t('about_app')),
+            ),
+            const SizedBox(height: 10),
+            _settingsCard(
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const TermsScreen())),
+              child: _row(icon: Icons.gavel_rounded, label: l.t('terms')),
+            ),
+
+            const SizedBox(height: 32),
+
+            const SizedBox(height: 20),
           ],
         ),
       ),
     );
   }
-  // Editable card
+
+  // ── Editable info card — rectangular icon bg ─────────────────────────────
   Widget _infoCard({
     required IconData icon,
     required String label,
@@ -225,82 +264,141 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(color: const Color(0xFFFFF8E1), borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8, offset: const Offset(0, 2))],
+      ),
       child: Row(children: [
-        Container(width: 36, height: 36,
-            decoration: BoxDecoration(color: AppTheme.primary.withOpacity(0.2), shape: BoxShape.circle),
-            child: Icon(icon, size: 18, color: AppTheme.primary)),
+        // ── Rounded-rect icon bg (مش دايرة) ──
+        Container(
+          width: 40, height: 40,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFE0B2),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 20, color: const Color(0xFF1A1A2E)),
+        ),
         const SizedBox(width: 14),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: GoogleFonts.inter(fontSize: 10, color: AppTheme.textGrey, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
-          const SizedBox(height: 2),
-          _isEditing
-              ? TextField(
-              controller: ctrl, keyboardType: kb,
-              style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.textDark),
-              decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.zero, border: InputBorder.none))
-              : Text(ctrl.text,
-              style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
-        ])),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label,
+                style: GoogleFonts.inter(
+                    fontSize: 10, color: const Color(0xFF9CA3AF),
+                    fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+            const SizedBox(height: 2),
+            _isEditing
+                ? TextField(
+                controller: ctrl, keyboardType: kb,
+                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600, color: const Color(0xFF1A1A2E)),
+                decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.zero, border: InputBorder.none))
+                : Text(
+                ctrl.text.isNotEmpty ? ctrl.text : AppLocalizations.of(context).t('no_phone_added'),
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: ctrl.text.isNotEmpty ? const Color(0xFF1A1A2E) : const Color(0xFF9CA3AF),
+                  fontStyle: ctrl.text.isNotEmpty ? FontStyle.normal : FontStyle.italic,
+                )),
+        ]),
+    )]),
+    );
+  }
+
+  Widget _readonlyCard({required IconData icon, required String label, required String value, bool isEmpty = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8, offset: const Offset(0, 2))],
+      ),
+      child: Row(children: [
+        Container(
+          width: 40, height: 40,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFE0B2),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 20, color: const Color(0xFF1A1A2E)),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label,
+                style: GoogleFonts.inter(
+                    fontSize: 10, color: const Color(0xFF9CA3AF),
+                    fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+            const SizedBox(height: 2),
+            Text(value,
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: isEmpty ? const Color(0xFF9CA3AF) : const Color(0xFF1A1A2E),
+                  fontStyle: isEmpty ? FontStyle.italic : FontStyle.normal,
+                )),
+          ]),
+        ),
       ]),
     );
   }
 
-  // Always read-only card
-  Widget _readonlyCard({required IconData icon, required String label, required String value}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(color: const Color(0xFFFFF8E1), borderRadius: BorderRadius.circular(14)),
-      child: Row(children: [
-        Container(width: 36, height: 36,
-            decoration: BoxDecoration(color: AppTheme.primary.withOpacity(0.2), shape: BoxShape.circle),
-            child: Icon(icon, size: 18, color: AppTheme.primary)),
-        const SizedBox(width: 14),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: GoogleFonts.inter(fontSize: 10, color: AppTheme.textGrey, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
-          const SizedBox(height: 2),
-          Text(value, style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
-        ]),
-      ]),
+  Widget _settingsCard({required Widget child, VoidCallback? onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8, offset: const Offset(0, 2))],
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: child,
+      ),
     );
   }
 
   Widget _row({required IconData icon, required String label, String? trailing}) {
-    return Container(
+    return Padding(
       padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(children: [
-        Icon(icon, size: 20, color: AppTheme.primary),
+        Icon(icon, size: 22, color: const Color(0xFFFF9800)),
         const SizedBox(width: 14),
-        Expanded(child: Text(label,
-            style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w500, color: AppTheme.textDark))),
+        Expanded(
+          child: Text(label,
+              style: GoogleFonts.inter(
+                  fontSize: 14, fontWeight: FontWeight.w500, color: const Color(0xFF1A1A2E))),
+        ),
         if (trailing != null) ...[
-          Text(trailing, style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey)),
-          const SizedBox(width: 8),
+          Text(trailing, style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF9CA3AF))),
+          const SizedBox(width: 6),
         ],
-        const Icon(Icons.chevron_right, color: Colors.grey, size: 20),
+        const Icon(Icons.chevron_right, color: Color(0xFFD1D5DB), size: 20),
       ]),
     );
   }
-
-  Widget _div() => Divider(color: Colors.grey.shade200, height: 1, thickness: 1);
 
   void _showLangPicker(BuildContext ctx, LanguageCubit lang, AppLocalizations l) {
     showModalBottomSheet(
       context: ctx,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => Padding(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: 40, height: 4,
-              decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
+          Container(
+            width: 40, height: 4,
+            decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
+          ),
           const SizedBox(height: 20),
           Text(l.t('select_language'),
-              style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+              style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700, color: const Color(0xFF1A1A2E))),
           const SizedBox(height: 16),
           ...LanguageCubit.supportedLanguages.keys.map((name) => ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(name, style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w500, color: AppTheme.textDark)),
+            title: Text(name,
+                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w500, color: const Color(0xFF1A1A2E))),
             trailing: lang.currentLanguageName == name
                 ? const Icon(Icons.check_circle, color: AppTheme.primary) : null,
             onTap: () async {

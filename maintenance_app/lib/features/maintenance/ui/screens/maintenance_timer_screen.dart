@@ -49,7 +49,7 @@ class _MaintenanceTimerScreenState extends State<MaintenanceTimerScreen> {
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 18),
+          icon: const Icon(Icons.arrow_back_ios_new, size: 18),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text('Maintenance #39254',

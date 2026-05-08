@@ -10,7 +10,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/di/odoo_cubit.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/di/timer_service.dart';
-import '../../../spare_parts/ui/screens/task_spare_parts_screen.dart';
+import '../../../auth/logic/language_cubit.dart';
 import '../../../signature/ui/screens/signature_screen.dart';
 
 class MaintenanceScreen extends StatefulWidget {
@@ -170,6 +170,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
       if (mounted) setState(() => _checkingOdoo = false);
       _loadWorksheet();
       _loadMaterials();
+      _checkExistingSignature(); // always load signature state, even when timer running
+      _loadGeofenceInfo();       // always load restriction_m + partner coords
       return;
     }
 
@@ -196,6 +198,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
               if (mounted) setState(() => _checkingOdoo = false);
               _loadWorksheet();
               _loadMaterials();
+              _checkExistingSignature();
+              _loadGeofenceInfo();
               return;}}
 
           final timerStartStr = _strOrNull(info['timer_start']);
@@ -217,9 +221,15 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
               _hadPreviousTime = true;
             }
           } else if (hasActiveSession && isOdooPaused) {
-            
+            // Task was paused on server — restore paused state
             final pausedSecs = pausedSeconds.round();
-            if (pausedSecs > 0) _hadPreviousTime = true;
+            if (pausedSecs > 0) {
+              _hadPreviousTime = true;
+              // _ts.startTimerPaused seeds _ts.seconds() with pausedSecs.
+              // Resume continues from that frozen value, so _ts.seconds()
+              // already carries the full accumulated time — no need for
+              // _accumulatedHours here (adding it would cause double-count).
+            }
             _ts.startTimerPaused(_taskId, seedSeconds: pausedSecs);
           } else {
             
@@ -227,7 +237,6 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           }
         }
       } catch (e) {
-        debugPrint('[MaintenanceScreen] _init error: $e');
         _ts.startPollingOnly(_taskId); 
       }
     }
@@ -237,16 +246,36 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     _loadMaterials();
     _checkExistingSignature();
 
-    // ── Fetch geofence radius for this task's partner ───────────────────────
+    // ── Fetch geofence radius + partner coords for this task ──────────────
+    _loadGeofenceInfo();
+  }
+
+  /// Loads restriction_m + partner lat/lng from the server.
+  /// Called on every init path (running timer, paused, and fresh start)
+  /// so the geofence check is always available for both Start and Complete.
+  Future<void> _loadGeofenceInfo() async {
     try {
       final odoo = context.read<OdooCubit>();
-      final loc = await odoo.service?.fetchTaskLocation(_taskId);
-      if (loc != null && loc['restriction_m'] != null) {
-        final r = loc['restriction_m'];
-        if (mounted) setState(() => _restrictionMetres = (r as num).toInt());
-        print('[MaintenanceScreen] restriction_m=$_restrictionMetres');
-      }
-    } catch (_) {}
+      final loc  = await odoo.service?.fetchTaskLocation(_taskId);
+      if (loc == null || !mounted) return;
+      final r   = loc['restriction_m'];
+      final lat = loc['partner_latitude'];
+      final lng = loc['partner_longitude'];
+      setState(() {
+        _restrictionMetres = (r as num?)?.toInt() ?? 0;
+        if (lat != null && lat != false) {
+          final v = (lat as num).toDouble();
+          if (v.abs() > 0.0001) _partnerLat = v;
+        }
+        if (lng != null && lng != false) {
+          final v = (lng as num).toDouble();
+          if (v.abs() > 0.0001) _partnerLng = v;
+        }
+      });
+      debugPrint('[MaintenanceScreen] geofence: restriction=${_restrictionMetres}m '
+          'lat=$_partnerLat lng=$_partnerLng');
+    } catch (e) {
+    }
   }
 
   String? _strOrNull(dynamic v) {
@@ -265,7 +294,6 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
 
   DateTime? _odooTimerStart;
 
-  static const int _minTimerSeconds = 15;
   bool _isTaskCompleted() {
     
     if (_justCompleted) return true;
@@ -336,12 +364,18 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     if (odoo.service != null) {
       for (int attempt = 0; attempt < 3 && !odooOk; attempt++) {
         try {
-          if (_hadPreviousTime || _ts.isPaused(_taskId)) {
+          // FIX: Only resume when the user explicitly paused mid-session.
+          // _hadPreviousTime alone is NOT sufficient — it is also set when
+          // a previous session was loaded from Odoo on screen open, which
+          // means the user is starting a fresh visit after a completed one.
+          // We check _ts.isPaused() which is true ONLY when the user tapped
+          // Pause within this screen session.
+          if (_ts.isPaused(_taskId)) {
+            // User had an active session and paused it → resume
             odooOk = await odoo.service!.resumeTask(_taskId);
           } else {
-            // Get current GPS position to send with the request
+            // Fresh start (new visit or first start of the day)
             final pos = await _getCurrentPosition();
-            // Use startTaskResult so we can detect no_location / outside_geofence
             final res = await odoo.service!.startTaskResult(
               _taskId,
               userLat: pos?.latitude,
@@ -375,7 +409,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
 
       if (odooOk) {
         try {
-          
+          // Small delay to let the DB commit settle
           await Future.delayed(const Duration(milliseconds: 300));
           Map<String, dynamic>? info = await odoo.service!.fetchTaskTimingInfo(_taskId);
 
@@ -388,12 +422,23 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           if (timerStartStr != null) {
             final dt = _parseOdooUtc(timerStartStr);
             if (dt != null) {
-              final secs = ((DateTime.now().difference(dt).inMilliseconds + 500) ~/ 1000).clamp(0, 86400 * 30);
+              // FIX: Compute elapsed from the REAL Odoo timer_start.
+              // If this was a fresh start (not resume), Odoo just set
+              // timer_start = now, so elapsed ≈ 0–2 seconds. If it was a
+              // resume, the elapsed is from the previous session start.
+              // Either way, trust the server timestamp.
+              final secs = ((DateTime.now().difference(dt).inMilliseconds + 500) ~/ 1000)
+                  .clamp(0, 86400 * 30);
               _odooTimerStart = dt;
-              
               _ts.clearUserPaused(_taskId);
-              _ts.forceApplyOdooTimer(_taskId,
-                  seedSeconds: secs, startedAt: dt, odooTimerStart: dt);
+
+              if (_ts.isPaused(_taskId)) {
+                // Was paused → resume from accumulated seconds
+                _ts.resume(_taskId);
+              } else {
+                // Fresh start → begin from 0 (or Odoo's elapsed if it's a resume)
+                _ts.startTimer(_taskId, seedSeconds: secs, startedAt: dt, forceReseed: true);
+              }
               _hadPreviousTime = true;
               if (mounted) setState(() => _startingVisit = false);
               return;
@@ -401,11 +446,12 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           }
         } catch (_) {}
 
+        // Server confirmed OK but timer_start not yet visible → start from 0
         _odooTimerStart = DateTime.now();
         if (_ts.isPaused(_taskId)) {
           _ts.resume(_taskId);
         } else {
-          _ts.startTimer(_taskId, seedSeconds: 0);
+          _ts.startTimer(_taskId, seedSeconds: 0, forceReseed: true);
         }
         if (mounted) setState(() => _startingVisit = false);
         return;
@@ -464,7 +510,10 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
 
   // ── Geofence radius fetched from server (res.partner.restriction_m) ────
   // 0 = no restriction. Loaded once in _init() via fetchTaskLocation.
-  int _restrictionMetres = 0;
+  // ── Geofence radius + partner coordinates (loaded once in _init) ───────
+  int     _restrictionMetres = 0;
+  double? _partnerLat;
+  double? _partnerLng;
 
   Future<void> _pauseVisit() async {
     if (_isTaskCompleted()) {
@@ -483,8 +532,6 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     }
 
     if (_pausingVisit) return;
-    final elapsed = _ts.seconds(_taskId);
-    if (elapsed < _minTimerSeconds) return;
 
     setState(() => _pausingVisit = true);
 
@@ -496,7 +543,10 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     }
 
     if (odooOk) {
-      
+      // _ts.seconds() carries the full elapsed time (including any prior paused
+      // segments, because resume() continues from the frozen seconds value).
+      // Do NOT accumulate into _accumulatedHours here — adding it on top of
+      // _ts.seconds() would cause the display and completion calc to double-count.
       _ts.pause(_taskId);
       _hadPreviousTime = true;
       _odooTimerStart  = null;
@@ -884,7 +934,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                     Navigator.pop(ctx);
                     onProceed();
                   },
-                  child: Text('Proceed',
+                  child: Text(l.t('proceed'),
                       style: GoogleFonts.inter(
                           color: Colors.orange, fontWeight: FontWeight.w600)),
                 ),
@@ -916,19 +966,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     }
 
     // ── DEBUG: print everything we have at this point ─────────────────
-    debugPrint('════════════════════════════════════════════════════════');
-    debugPrint('[LOC-DEBUG] task_id=$_taskId  isStart=$isStart');
-    debugPrint('[LOC-DEBUG] widget.task[partner_id]      = ${widget.task['partner_id']}');
-    debugPrint('[LOC-DEBUG] widget.task[google_map_link_manual] = ${widget.task['google_map_link_manual']}');
-    debugPrint('[LOC-DEBUG] widget.task[partner_latitude]= ${widget.task['partner_latitude']}');
-    debugPrint('[LOC-DEBUG] widget.task[partner_longitude]=${widget.task['partner_longitude']}');
-    debugPrint('[LOC-DEBUG] freshTask null? ${freshTask == null}');
     if (freshTask != null) {
-      debugPrint('[LOC-DEBUG] freshTask[google_map_link_manual] = ${freshTask['google_map_link_manual']}');
-      debugPrint('[LOC-DEBUG] freshTask[partner_latitude]       = ${freshTask['partner_latitude']}');
-      debugPrint('[LOC-DEBUG] freshTask[partner_longitude]      = ${freshTask['partner_longitude']}');
     }
-    debugPrint('════════════════════════════════════════════════════════');
 
     // FIX: three-layer fallback for manual link:
     // 1. freshTask (already has fetchTaskLocation data baked in)
@@ -938,31 +977,21 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
         ? _str(task['google_map_link_manual'])
         : _str(widget.task['google_map_link_manual']);
 
-    debugPrint('[LOC-DEBUG] manualLink after layers 1&2: "$manualLink"');
-
     if (manualLink.isEmpty) {
-      debugPrint('[LOC-DEBUG] manualLink still empty → calling fetchTaskLocation directly...');
       try {
         final odoo = context.read<OdooCubit>();
         final loc = await odoo.service?.fetchTaskLocation(_taskId);
-        debugPrint('[LOC-DEBUG] fetchTaskLocation raw response: $loc');
         if (loc != null) {
           final v = _str(loc['google_map_link_manual']);
-          debugPrint('[LOC-DEBUG] fetchTaskLocation[google_map_link_manual] = "$v"');
           if (v.isNotEmpty) {
             manualLink = v;
             task['google_map_link_manual'] = v;
-            debugPrint('[LOC-DEBUG] manualLink resolved via direct fetchTaskLocation: $v');
           }
         } else {
-          debugPrint('[LOC-DEBUG] fetchTaskLocation returned NULL (network/auth error?)');
         }
       } catch (e) {
-        debugPrint('[LOC-DEBUG] fetchTaskLocation fallback error: $e');
       }
     }
-
-    debugPrint('[LOC-DEBUG] FINAL manualLink = "$manualLink"');
 
     // ── Resolve best available coordinates ──────────────────────────────
     double? custLat;
@@ -988,7 +1017,6 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     // ── Truly no location of any kind → block ────────────────────────────
     final googleLinkFallback = _str(task['google_map_link']);
     if (custLat == null && manualLink.isEmpty && googleLinkFallback.isEmpty) {
-      debugPrint('[LOC-DEBUG] ❌ BLOCKING: custLat=null AND manualLink empty AND googleLink empty → showing No Location dialog');
       _showNoLocationDialog(null);
       return;
     }
@@ -1024,8 +1052,10 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     }
 
     // ── Use server-configured restriction_m; fall back to 500m if none ──
-    final double thresholdMetres =
-        _restrictionMetres > 0 ? _restrictionMetres.toDouble() : 500.0;
+    // restriction_m == 0 → no geofence configured → always allow.
+    // restriction_m  > 0 → strictly enforce: block if distance > restriction.
+    final bool   _hasRestriction  = _restrictionMetres > 0;
+    final double thresholdMetres  = _hasRestriction ? _restrictionMetres.toDouble() : 0.0;
 
     try {
       LocationPermission perm = await Geolocator.checkPermission();
@@ -1056,8 +1086,9 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
       final dist = _distanceMetres(
           pos.latitude, pos.longitude, custLat!, custLng!);
 
-      if (dist <= thresholdMetres) {
-        // ✅ User is close enough — proceed with the action
+      // No restriction configured OR within allowed radius → proceed.
+      if (!_hasRestriction || dist <= thresholdMetres) {
+        // ✅ User is close enough (or no restriction) — proceed with the action
         if (isStart) {
           // Force-start via ORM (bypasses server location gate)
           final odoo = context.read<OdooCubit>();
@@ -1143,7 +1174,6 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           'manual=${task['google_map_link_manual']} '
           'lat=${task['partner_latitude']} lng=${task['partner_longitude']}');
     } catch (e) {
-      debugPrint('[MaintenanceScreen] _resolvePartnerLocationFromCache error: $e');
     }
   }
 
@@ -1223,7 +1253,6 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
               'lat=${loc["partner_latitude"]} lng=${loc["partner_longitude"]}');
         }
       } catch (e) {
-        debugPrint('[MaintenanceScreen] fetchTaskLocation error: $e — using widget.task fallback');
       }
 
       // 3b. Last resort: direct ORM read on res.partner if still no location
@@ -1263,32 +1292,84 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                   'lat=${task['partner_latitude']} lng=${task['partner_longitude']}');
             }
           } catch (e) {
-            debugPrint('[MaintenanceScreen] ORM res.partner fallback error: $e');
           }
         }
       }
 
       return task;
     } catch (e) {
-      debugPrint('[MaintenanceScreen] _fetchFreshTaskData error: $e');
     }
     return null;
   }
 
   /// Triggered when the user taps COMPLETE.
   ///
-  /// Design: mirror the Start-Visit approach — just get GPS coords and let the
-  /// SERVER evaluate the geofence via [restriction_m].  The old client-side
-  /// proximity calculation was fragile and blocked legitimate completions.
+  /// 1. Gets GPS coordinates.
+  /// 2. Runs a client-side geofence check (same logic as Start Visit) so the
+  ///    user sees the distance warning immediately — before the network call.
+  /// 3. Passes coords to the server which also enforces restriction_m.
   Future<void> _completeWithLocationCheck() async {
     // ── Double-tap guard ─────────────────────────────────────────────────
     if (_completing) return;
     if (mounted) setState(() => _completing = true);
 
     try {
-      // Get current GPS position (null if permission denied — server skips
-      // geofence when no coords are sent).
       final pos = await _getCurrentPosition();
+
+      // ── Client-side geofence check (mirrors Start Visit) ──────────────
+      // Only enforced when restriction_m > 0 AND we have partner coordinates.
+      // restriction_m == 0 → no geofence, skip check entirely.
+      // restriction_m  > 0 → enforce strictly: missing coords or GPS → also block.
+      if (_restrictionMetres > 0) {
+        if (_partnerLat == null || _partnerLng == null) {
+          _showCompleteLocationWarning(
+            title: 'Customer Coordinates Required',
+            message: 'A geofence of ${_restrictionMetres}m is set but customer GPS coordinates '
+                'are not available. Please ask the admin to geocode the customer address.',
+            customerLat: null,
+            customerLng: null,
+          );
+          if (mounted) setState(() => _completing = false);
+          return;
+        }
+
+        if (pos == null) {
+          _showCompleteLocationWarning(
+            title: 'Location Required',
+            message: 'GPS is required to verify you are within ${_restrictionMetres}m '
+                'of the customer before completing this task. '
+                'Please enable location services and try again.',
+            customerLat: _partnerLat,
+            customerLng: _partnerLng,
+          );
+          if (mounted) setState(() => _completing = false);
+          return;
+        }
+
+        final dist = _distanceMetres(
+            pos.latitude, pos.longitude, _partnerLat!, _partnerLng!);
+
+        if (dist > _restrictionMetres) {
+          final isKm    = dist >= 1000;
+          final distStr = isKm
+              ? '${(dist / 1000).toStringAsFixed(1)} km'
+              : '${dist.toStringAsFixed(0)} m';
+          final limStr  = _restrictionMetres >= 1000
+              ? '${(_restrictionMetres / 1000).toStringAsFixed(1)} km'
+              : '${_restrictionMetres} m';
+          _showCompleteLocationWarning(
+            title: 'Too Far from Customer',
+            message: 'You are $distStr away from the customer location '
+                '(maximum allowed: $limStr). '
+                'Please move closer before completing this task.',
+            customerLat: _partnerLat,
+            customerLng: _partnerLng,
+          );
+          if (mounted) setState(() => _completing = false);
+          return;
+        }
+      }
+
       await _completeMaintenance(
         userLat: pos?.latitude,
         userLng: pos?.longitude,
@@ -1306,13 +1387,19 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     final odoo = context.read<OdooCubit>();
 
     final now = DateTime.now();
+
+    // _ts.seconds() carries the full elapsed time regardless of how many
+    // pause/resume cycles occurred, because TimerService.resume() continues
+    // the ticker from the frozen seconds value (not from zero).
+    // Use it directly; do NOT add _accumulatedHours on top (that would double-count).
     final tickerSecs = _ts.seconds(_taskId);
-    double elapsedHours;
+    final double elapsedHours;
 
     if (tickerSecs > 0) {
-      
       elapsedHours = tickerSecs / 3600.0;
     } else if (_odooTimerStart != null) {
+      // Fallback: derive from server-confirmed start time (e.g. timer running
+      // but local ticker was reset due to app restart).
       final secs = ((now.difference(_odooTimerStart!).inMilliseconds + 500) ~/ 1000)
           .clamp(0, 86400 * 30);
       elapsedHours = secs / 3600.0;
@@ -1321,18 +1408,52 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           .clamp(0, 86400 * 30);
       elapsedHours = secs / 3600.0;
     } else {
-      elapsedHours = _ts.hoursElapsed(_taskId);
+      elapsedHours = 0.0;
     }
 
-    final totalElapsedSecs = (elapsedHours * 3600).round();
-    debugPrint('[Complete] tickerSecs=$tickerSecs elapsedHours=$elapsedHours totalElapsedSecs=$totalElapsedSecs');
+    int totalElapsedSecs = (elapsedHours * 3600).round();
+    debugPrint('[Complete] tickerSecs=$tickerSecs elapsedHours=$elapsedHours '
+        'totalElapsedSecs=$totalElapsedSecs');
+
+    // ── FIX: Fetch live timer info from server when local seconds = 0 ────────
+    if (totalElapsedSecs == 0 && odoo.service != null) {
+      try {
+        final info = await odoo.service!.fetchTaskTimingInfo(_taskId);
+        if (info != null) {
+          final isRunning        = info['is_running']         == true;
+          final isOdooPaused     = info['is_paused']          == true;
+          final hasActiveSession = info['has_active_session'] == true;
+          final pausedSecs       = (info['paused_seconds'] as num?)?.toDouble() ?? 0.0;
+          final totalHoursSpent  = (info['total_hours_spent'] as num?)?.toDouble() ?? 0.0;
+          final timerStartStr    = _strOrNull(info['timer_start']);
+
+          debugPrint('[Complete] server timer_info: running=$isRunning paused=$isOdooPaused '
+              'paused_secs=$pausedSecs total_hours=$totalHoursSpent timer_start=$timerStartStr');
+
+          if (hasActiveSession && isOdooPaused && pausedSecs > 0) {
+            totalElapsedSecs = pausedSecs.round();
+          } else if (hasActiveSession && isRunning && timerStartStr != null) {
+            final dt = _parseOdooUtc(timerStartStr);
+            if (dt != null) {
+              final secs = ((DateTime.now().difference(dt).inMilliseconds + 500) ~/ 1000)
+                  .clamp(0, 86400 * 30);
+              totalElapsedSecs = secs;
+            }
+          }
+
+          if (totalElapsedSecs == 0 && totalHoursSpent == 0) {
+          }
+        }
+      } catch (e) {
+      }
+    }
 
     showDialog(context: context, barrierDismissible: false,
-        builder: (_) => const AlertDialog(
+        builder: (_) => AlertDialog(
             content: Row(children: [
-              CircularProgressIndicator(color: AppTheme.primary),
-              SizedBox(width: 16),
-              Text('Completing task...'),
+              const CircularProgressIndicator(color: AppTheme.primary),
+              const SizedBox(width: 16),
+              Text(AppLocalizations.of(context).t('completing_task')),
             ])));
 
     bool success = false;
@@ -1376,7 +1497,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
         try {
           success = await odoo.service!.markTaskDone(
             _taskId,
-            elapsedHours: elapsedHours,
+            elapsedHours:   elapsedHours,
+            elapsedSeconds: totalElapsedSecs,   // ← precise seconds for timesheet
             description: 'Maintenance visit - ${widget.maintenanceId}',
             worksheetModel:    _wsModel,
             worksheetValues:   _wsValues,
@@ -1385,9 +1507,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
             userLat: userLat,
             userLng: userLng,
           );
-          debugPrint('[Complete] markTaskDone attempt $i: success=$success');
         } catch (e) {
-          debugPrint('[Complete] markTaskDone error: $e');
           // no_location from server: enforce location requirement.
           if (e.toString().contains('no_location:')) {
             if (mounted) Navigator.pop(context);
@@ -1422,16 +1542,23 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     }
 
     _ts.recordCompletedVisit(_taskId);
-    _ts.stopTimer(_taskId);
-    _odooTimerStart = null;
+    _ts.stopTimer(_taskId);     // kills ticker + sync timer, removes all state
+    _ts.resetTaskState(_taskId);// belt-and-suspenders: wipes any residual state
+
+    // ── Reset ALL local accumulation so counter shows 00:00:00 immediately ─
+    _odooTimerStart   = null;
     _accumulatedHours = 0.0;
+    _hadPreviousTime  = false;
+    // Mark completed so timer card switches to the "Task Completed" view
+    // before the screen is popped — prevents the stale counter being visible.
+    if (mounted) setState(() => _justCompleted = true);
 
     if (mounted) {
-      Navigator.pop(context); 
+      Navigator.pop(context); // close "Completing task…" dialog
 
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
-          success ? 'Time saved ✓' : 'Saved locally — sync failed.',
+          success ? 'Task completed & time saved ✓' : 'Saved locally — sync failed.',
           style: GoogleFonts.inter(fontWeight: FontWeight.w600),
         ),
         backgroundColor: success ? AppTheme.success : Colors.orange.shade700,
@@ -1473,6 +1600,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => SignatureScreen(
+          taskId:       _taskId,
           customerName: widget.customerName,
           taskName: widget.task['name']?.toString() ?? widget.maintenanceId,
         ),
@@ -1524,6 +1652,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
 
   /// Build the signature section widget shown in the maintenance screen.
   Widget _buildSignatureSection() {
+    final l = AppLocalizations.of(context);
     // ── Already signed (uploaded to Odoo or captured locally) ─────────────
     if (_signatureUploaded || _signatureBytes != null) {
       return Container(
@@ -1552,8 +1681,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                 children: [
                   Text(
                     _signatureUploaded
-                        ? 'Signature Saved to Odoo ✓'
-                        : 'Signature Captured (pending upload)',
+                        ? '${l.t('customer_signature')} ✓'
+                        : l.t('signature_required'),
                     style: GoogleFonts.inter(
                         fontSize: 14, fontWeight: FontWeight.w700,
                         color: AppTheme.success),
@@ -1568,10 +1697,9 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                   ],
                 ],
               )),
-              // Re-sign button
               TextButton(
                 onPressed: _uploadingSignature ? null : _openSignaturePad,
-                child: Text('Re-sign',
+                child: Text(l.t('edit'),
                     style: GoogleFonts.inter(
                         fontSize: 12,
                         color: AppTheme.primary,
@@ -1579,7 +1707,6 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
               ),
             ]),
 
-            // Show the captured signature thumbnail
             if (_signatureBytes != null) ...[ 
               const SizedBox(height: 12),
               ClipRRect(
@@ -1624,8 +1751,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           Flexible(
             child: Text(
               _uploadingSignature
-                  ? 'Uploading signature…'
-                  : 'Customer Signature Required',
+                  ? '${l.t('save')}…'
+                  : l.t('signature_required'),
               style: GoogleFonts.inter(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -1643,7 +1770,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
               decoration: BoxDecoration(
                   color: Colors.orange.shade50,
                   borderRadius: BorderRadius.circular(6)),
-              child: Text('TAP',
+              child: Text(l.t('done').toUpperCase(),
                   style: GoogleFonts.inter(
                       fontSize: 9,
                       fontWeight: FontWeight.w800,
@@ -1698,13 +1825,15 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
   Widget _buildScaffold(BuildContext context) {
     final started = _ts.isStarted(_taskId);
     final paused  = _ts.isPaused(_taskId);
+    final l       = AppLocalizations.of(context);
+    context.watch<LanguageCubit>();
 
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: Colors.white, elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 18, color: AppTheme.textDark),
+          icon: const Icon(Icons.arrow_back_ios_new, size: 18, color: AppTheme.textDark),
           onPressed: () => Navigator.pop(context),
         ),
         title: Builder(builder: (_) {
@@ -1751,17 +1880,17 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
 
-          _buildTimerCard(started, paused),
+          _buildTimerCard(started, paused, l),
           const SizedBox(height: 18),
 
           _infoCard([
-            _infoRow(Icons.business_outlined, 'CUSTOMER',
+            _infoRow(Icons.business_outlined, l.t('customer').toUpperCase(),
                 widget.customerName.isNotEmpty ? widget.customerName : 'N/A', AppTheme.primary),
             const Divider(height: 1, indent: 14, endIndent: 14),
-            _infoRow(Icons.location_on_outlined, 'LOCATION',
+            _infoRow(Icons.location_on_outlined, l.t('location').toUpperCase(),
                 widget.location.isNotEmpty ? widget.location : 'N/A', Colors.red),
             const Divider(height: 1, indent: 14, endIndent: 14),
-            _infoRow(Icons.tag, 'SERIAL NUMBER', widget.serialNumber, AppTheme.textGrey),
+            _infoRow(Icons.tag, l.t('serial_number'), widget.serialNumber, AppTheme.textGrey),
           ]),
           const SizedBox(height: 24),
 
@@ -1770,7 +1899,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
             final typeName = (tf is List && tf.length > 1)
                 ? tf[1].toString()[0].toUpperCase() + tf[1].toString().substring(1)
                 : '';
-            return Text(typeName.isNotEmpty ? '$typeName Guide' : 'Guide',
+            return Text(l.t('maintenance_guide'),
                 style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w800,
                     color: AppTheme.textDark));
           }),
@@ -1786,8 +1915,12 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-              child: Text('No description found.',
-                  style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey)),
+              child: Row(children: [
+                const Icon(Icons.info_outline, size: 16, color: Color(0xFF9CA3AF)),
+                const SizedBox(width: 8),
+                Expanded(child: Text(l.t('no_guide_found'),
+                    style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey, height: 1.5))),
+              ]),
             )
           else
             Container(
@@ -1818,7 +1951,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
             final typeName = (tf is List && tf.length > 1)
                 ? tf[1].toString()[0].toUpperCase() + tf[1].toString().substring(1)
                 : '';
-            return Text(typeName.isNotEmpty ? '$typeName Tasks' : 'Tasks',
+            return Text(l.t('maintenance_tasks'),
                 style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w800,
                     color: AppTheme.textDark));
           }),
@@ -2012,16 +2145,20 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(color: Colors.white,
                     borderRadius: BorderRadius.circular(16)),
-                child: Text('No worksheet fields found.',
-                    style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey)),
+                child: Row(children: [
+                  const Icon(Icons.info_outline, size: 16, color: Color(0xFF9CA3AF)),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(l.t('no_tasks_found'),
+                      style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey, height: 1.5))),
+                ]),
               ),
           const SizedBox(height: 16),
 
-          Text('MAINTENANCE TECHNICIAN NOTES',
+          Text(l.t('tech_notes'),
               style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600,
                   color: AppTheme.textGrey, letterSpacing: 0.5)),
           const SizedBox(height: 8),
-          _textArea(_notesCtrl, 'Type your observations here...'),
+          _textArea(_notesCtrl, l.t('type_observations')),
           const SizedBox(height: 24),
 
           if (() {
@@ -2032,26 +2169,6 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
             return n.contains('spare');
           }()) ...[
             const SizedBox(height: 24),
-            GestureDetector(
-              onTap: () async {
-                await Navigator.push(context, MaterialPageRoute(
-                    builder: (_) => TaskSparePartsScreen(task: widget.task)));
-                _loadMaterials();
-              },
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                decoration: BoxDecoration(color: AppTheme.textDark,
-                    borderRadius: BorderRadius.circular(14)),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  const Icon(Icons.inventory_2_outlined, color: Colors.white, size: 20),
-                  const SizedBox(width: 10),
-                  Text('Spare Parts Management',
-                      style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700,
-                          color: Colors.white)),
-                ]),
-              ),
-            ),
 
             if (_loadingMaterials)
               const Padding(padding: EdgeInsets.symmetric(vertical: 12),
@@ -2087,11 +2204,11 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
             ],
           ], 
           const SizedBox(height: 22),
-          Text('CUSTOMER FEEDBACK',
+          Text(l.t('customer_feedback'),
               style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600,
                   color: AppTheme.textGrey, letterSpacing: 0.5)),
           const SizedBox(height: 8),
-          _textArea(_feedbackCtrl, 'Client comments...'),
+          _textArea(_feedbackCtrl, l.t('client_comments')),
           const SizedBox(height: 14),
 
           _buildSignatureSection(),
@@ -2112,7 +2229,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                         width: 24, height: 24,
                         child: CircularProgressIndicator(
                             color: Colors.white, strokeWidth: 2.5))
-                    : Text('COMPLETE',
+                    : Text(l.t('complete_maintenance'),
                         style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w800,
                             color: Colors.white, letterSpacing: 1.5)),
               ),
@@ -2124,7 +2241,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
     );
   }
 
-  Widget _buildTimerCard(bool started, bool paused) {
+  Widget _buildTimerCard(bool started, bool paused, AppLocalizations l) {
     final isCompleted = _isTaskCompleted();
 
     return Container(
@@ -2135,7 +2252,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05),
               blurRadius: 20, offset: const Offset(0, 4))]),
       child: Column(children: [
-        Text('Visit #${widget.task['id']}',
+        Text('${l.t('visit_number')}${widget.task['id']}',
             style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey,
                 fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
@@ -2149,14 +2266,14 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
             Icon(Icons.check_circle_outline, size: 48, color: AppTheme.success),
             const SizedBox(height: 12),
             Text(
-              'Task Completed',
+              l.t('maintenance_done'),
               style: GoogleFonts.inter(
                   fontSize: 18, fontWeight: FontWeight.w800,
                   color: AppTheme.success),
             ),
             const SizedBox(height: 8),
             Text(
-              'This maintenance task has been marked as done',
+              l.t('complete_maintenance'),
               style: GoogleFonts.inter(
                   fontSize: 12, color: AppTheme.textGrey),
               textAlign: TextAlign.center,
@@ -2164,19 +2281,23 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           ])
         else
           Builder(builder: (_) {
-            final sessionSecs = started ? _ts.seconds(_taskId) : 0;
-            final totalSecs = sessionSecs + (_accumulatedHours * 3600).round();
+            // _ts.seconds() already contains the full elapsed time (pause/resume
+            // cycles continue from the frozen value), so use it directly.
+            // Only fall back to _accumulatedHours if the timer is not started.
+            final totalSecs = started
+                ? _ts.seconds(_taskId)
+                : (_accumulatedHours * 3600).round();
             final h = totalSecs ~/ 3600;
             final m = (totalSecs % 3600) ~/ 60;
             final s = totalSecs % 60;
             final display = '${h.toString().padLeft(2,'0')}:${m.toString().padLeft(2,'0')}:${s.toString().padLeft(2,'0')}';
             return Text(
-              (started || _accumulatedHours > 0) ? display : '00:00:00',
+              started ? display : '00:00:00',
               style: GoogleFonts.inter(
                   fontSize: 52, fontWeight: FontWeight.w900,
                   color: started
                       ? (paused ? Colors.orange.shade700 : AppTheme.textDark)
-                      : (_accumulatedHours > 0 ? Colors.orange.shade700 : Colors.grey.shade400),
+                      : Colors.grey.shade400,
                   letterSpacing: 2),
             );
           }),
@@ -2187,7 +2308,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           const SizedBox(height: 6),
           Text(
             paused
-                ? 'Task Paused'
+                ? l.t('pause')
                 : (_ts.startedAt(_taskId) != null
                 ? 'Started ${_formatStartTime(_ts.startedAt(_taskId)!)}'
                 : ''),
@@ -2214,7 +2335,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                   : Icon(paused ? Icons.play_arrow : Icons.pause,
                   color: Colors.white, size: 20),
               label: Text(
-                  _pausingVisit ? 'Syncing...' : (paused ? 'Resume Visit' : 'Pause'),
+                  _pausingVisit ? 'Syncing...' : (paused ? l.t('resume') : l.t('pause')),
                   style: GoogleFonts.inter(color: Colors.white,
                       fontWeight: FontWeight.w700, fontSize: 15)),
             ),
@@ -2223,7 +2344,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           
           const SizedBox(height: 8),
           Text(
-            'Press "Start Visit" to begin tracking time',
+            l.t('start_visit'),
             style: GoogleFonts.inter(fontSize: 12, color: Colors.grey.shade400),
             textAlign: TextAlign.center,
           ),
@@ -2238,7 +2359,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
                   ? const SizedBox(width: 18, height: 18,
                   child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                   : const Icon(Icons.play_circle_outline, color: Colors.white, size: 22),
-              label: Text(_startingVisit ? 'Starting...' : 'Start Visit',
+              label: Text(_startingVisit ? 'Starting...' : l.t('start_visit'),
                   style: GoogleFonts.inter(color: Colors.white,
                       fontWeight: FontWeight.w800, fontSize: 16)),
             ),

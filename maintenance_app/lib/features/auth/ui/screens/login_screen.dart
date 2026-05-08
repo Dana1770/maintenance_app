@@ -6,7 +6,9 @@ import '../../logic/session_cubit.dart';
 import '../../../../core/di/odoo_cubit.dart';
 import '../../../../core/helpers/db_helper.dart';
 import '../../../dashboard/ui/screens/dashboard_screen.dart';
-import './signup_screen.dart';
+
+const _kDefaultUrl =
+    'https://odooprosys-alqased-main-27173048.dev.odoo.com/odoo';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -15,20 +17,18 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _urlCtrl        = TextEditingController(text: 'http://192.168.1.4:8084');
-  final _dbCtrl         = TextEditingController(text: 'alqased');
-  final _emailCtrl      = TextEditingController();
-  final _passCtrl       = TextEditingController();
+  final _urlCtrl   = TextEditingController(text: _kDefaultUrl);
+  final _emailCtrl = TextEditingController();
+  final _passCtrl  = TextEditingController();
 
-  bool    _obscure       = true;
-  bool    _loading       = false;
+  bool    _obscure  = true;
+  bool    _loading  = false;
   String? _errorMsg;
-  String  _status        = '';
+  String  _status   = '';
 
   @override
   void dispose() {
     _urlCtrl.dispose();
-    _dbCtrl.dispose();
     _emailCtrl.dispose();
     _passCtrl.dispose();
     super.dispose();
@@ -43,29 +43,37 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _errorMsg = 'Please fill in all fields.');
       return;
     }
-    final parsedUri = Uri.tryParse(url.startsWith('http') ? url : 'https://$url');
+    final parsedUri =
+    Uri.tryParse(url.startsWith('http') ? url : 'https://$url');
     if (parsedUri == null || parsedUri.host.isEmpty) {
-      setState(() => _errorMsg = 'Invalid Server URL. Example: https://yourcompany.odoo.com');
+      setState(() =>
+      _errorMsg = 'Invalid URL. Example: https://yourcompany.odoo.com');
       return;
     }
 
-    setState(() { _errorMsg = null; _loading = true; _status = 'Connecting to server...'; });
+    setState(() {
+      _errorMsg = null;
+      _loading  = true;
+      _status   = 'Connecting to server...';
+    });
 
     try {
       final odoo    = context.read<OdooCubit>();
       final session = context.read<SessionCubit>();
 
-      setState(() => _status = 'Connecting to server...');
-      await odoo.initAndAuth(
-          serverUrl: url, login: email, password: pass,
-          dbOverride: _dbCtrl.text.trim().isNotEmpty ? _dbCtrl.text.trim() : null);
+      await odoo.initAndAuth(serverUrl: url, login: email, password: pass);
       if (!mounted) return;
+
       setState(() => _status = 'Saving session...');
       await session.saveSession(
         serverUrl: url, odooLogin: email, odooPass: pass,
         name: email.split('@').first, email: email,
       );
-      await DBHelper.registerUser(name: email.split('@').first, email: email, password: pass, serverUrl: url);
+      await DBHelper.registerUser(
+          name: email.split('@').first,
+          email: email,
+          password: pass,
+          serverUrl: url);
       if (!mounted) return;
       Navigator.pushReplacement(context,
           MaterialPageRoute(builder: (_) => const DashboardScreen()));
@@ -81,155 +89,216 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.background,
+      backgroundColor: Colors.white,
+      resizeToAvoidBottomInset: true,
       body: SafeArea(
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: MediaQuery.of(context).size.height
-                  - MediaQuery.of(context).padding.top
-                  - MediaQuery.of(context).padding.bottom,
-            ),
-            child: IntrinsicHeight(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Spacer(flex: 2),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 48),
 
-                  // ── Logo ────────────────────────────────────────────────
-                  Center(
-                    child: Container(
-                      width: 80, height: 80,
-                      decoration: BoxDecoration(
-                        color: AppTheme.primary,
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: [BoxShadow(
-                          color: AppTheme.primary.withOpacity(0.35),
-                          blurRadius: 24, offset: const Offset(0, 8),
-                        )],
-                      ),
-                      child: const Icon(Icons.build_circle_outlined,
-                          size: 44, color: Colors.white),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Center(child: Text('Sign In to Odoo',
-                      style: GoogleFonts.inter(fontSize: 26, fontWeight: FontWeight.w800,
-                          color: AppTheme.textDark))),
-                  const SizedBox(height: 6),
-                  Center(child: Text('Enter your Odoo server credentials',
-                      style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey))),
-                  const SizedBox(height: 36),
-
-                  // ── Server URL ─────────────────────────────────────────
-                  _label('SERVER URL'),
-                  const SizedBox(height: 8),
-                  _field(ctrl: _urlCtrl, hint: 'https://yourcompany.odoo.com',
-                      icon: Icons.link_outlined, kb: TextInputType.url, readOnly: false),
-                  const SizedBox(height: 18),
-
-                  // ── Database Name ──────────────────────────────────────
-                  _label('DATABASE NAME'),
-                  const SizedBox(height: 8),
-                  _field(ctrl: _dbCtrl, hint: 'e.g. alqased',
-                      icon: Icons.storage_outlined, kb: TextInputType.text),
-                  const SizedBox(height: 18),
-
-                  // ── Username ───────────────────────────────────────────
-                  _label('USERNAME'),
-                  const SizedBox(height: 8),
-                  _field(ctrl: _emailCtrl, hint: 'e.g. admin or you@company.com',
-                      icon: Icons.person_outline, kb: TextInputType.text),
-                  const SizedBox(height: 18),
-
-                  // ── Password ───────────────────────────────────────────
-                  _label('PASSWORD'),
-                  const SizedBox(height: 8),
-                  _passField(),
-
-                  const SizedBox(height: 14),
-
-                  // ── Status ─────────────────────────────────────────────
-                  if (_loading && _status.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Row(children: [
-                      SizedBox(width: 14, height: 14,
-                          child: CircularProgressIndicator(
-                              color: AppTheme.primary, strokeWidth: 2)),
-                      const SizedBox(width: 10),
-                      Text(_status, style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textGrey)),
-                    ]),
-                  ],
-
-                  // ── Error ──────────────────────────────────────────────
-                  if (_errorMsg != null) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: AppTheme.error.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppTheme.error.withOpacity(0.4)),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.error_outline, color: AppTheme.error, size: 18),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(_errorMsg!,
-                              style: GoogleFonts.inter(fontSize: 12, color: AppTheme.error,
-                                  fontWeight: FontWeight.w500, height: 1.5))),
-                        ],
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: 28),
-
-                  // ── Login Button ───────────────────────────────────────
-                  SizedBox(
-                    width: double.infinity, height: 52,
-                    child: ElevatedButton(
-                      onPressed: _loading ? null : _login,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primary,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
-                        elevation: 0,
-                      ),
-                      child: _loading
-                          ? const SizedBox(width: 22, height: 22,
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
-                          : Text('CONNECT TO ODOO',
-                          style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700,
-                              letterSpacing: 1.2, color: Colors.white)),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // ── Sign Up link ───────────────────────────────────────
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                // ── Logo + Title ─────────────────────────────────────────
+                Center(
+                  child: Column(
                     children: [
-                      Text("Don't have an account? ",
-                          style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey)),
-                      GestureDetector(
-                        onTap: () => Navigator.push(context,
-                            MaterialPageRoute(builder: (_) => const SignUpScreen())),
-                        child: Text('Sign Up',
-                            style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700,
-                                color: AppTheme.primary)),
+                      Container(
+                        width: 96, height: 96,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(24),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.10),
+                              blurRadius: 20,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(24),
+                          child: Image.asset(
+                            'assets/app_icon.png',
+                            width: 96, height: 96,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        'Maintenance Pro',
+                        style: GoogleFonts.inter(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF111827),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Field Service Management',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          color: const Color(0xFF9CA3AF),
+                        ),
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(height: 40),
 
-                  const Spacer(),
-                ],
-              ),
+                // ── Card: Fields + Button + Forgot ───────────────────────
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.05),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+
+                      // URL
+                      _label('URL'),
+                      const SizedBox(height: 8),
+                      _inputField(
+                        ctrl: _urlCtrl,
+                        hint: 'https://example.com',
+                        icon: Icons.link_rounded,
+                        kb: TextInputType.url,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // USER
+                      _label('USER'),
+                      const SizedBox(height: 8),
+                      _inputField(
+                        ctrl: _emailCtrl,
+                        hint: 'Username',
+                        icon: Icons.person_outline_rounded,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // PASS
+                      _label('PASS'),
+                      const SizedBox(height: 8),
+                      _passwordField(),
+
+                      // Status
+                      if (_loading && _status.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        Row(children: [
+                          SizedBox(
+                            width: 13, height: 13,
+                            child: CircularProgressIndicator(
+                                color: AppTheme.primary, strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(_status,
+                              style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  color: const Color(0xFF9CA3AF))),
+                        ]),
+                      ],
+
+                      // Error
+                      if (_errorMsg != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.error.withOpacity(0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: AppTheme.error.withOpacity(0.35)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.error_outline,
+                                  color: AppTheme.error, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(_errorMsg!,
+                                    style: GoogleFonts.inter(
+                                        fontSize: 12,
+                                        color: AppTheme.error,
+                                        fontWeight: FontWeight.w500,
+                                        height: 1.5)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 24),
+
+                      // LOGIN Button
+                      SizedBox(
+                        width: double.infinity,
+                        height: 54,
+                        child: ElevatedButton(
+                          onPressed: _loading ? null : _login,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primary,
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor:
+                            AppTheme.primary.withOpacity(0.6),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16)),
+                            elevation: 0,
+                          ),
+                          child: _loading
+                              ? const SizedBox(
+                              width: 22, height: 22,
+                              child: CircularProgressIndicator(
+                                  color: Colors.white, strokeWidth: 2.5))
+                              : Text(
+                            'LOGIN',
+                            style: GoogleFonts.inter(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 2.5,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      // Forgot password
+                      Center(
+                        child: TextButton(
+                          onPressed: () {},
+                          child: Text(
+                            'Forgot your password?',
+                            style: GoogleFonts.inter(
+                                fontSize: 13,
+                                color: const Color(0xFF9CA3AF),
+                                fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 32),
+              ],
             ),
           ),
         ),
@@ -237,58 +306,88 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _label(String t) => Text(t,
-      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700,
-          color: AppTheme.textDark, letterSpacing: 0.6));
+  // ── Helpers ───────────────────────────────────────────────────────────────
 
-  Widget _field({required TextEditingController ctrl, required String hint,
-    required IconData icon, TextInputType kb = TextInputType.text, bool readOnly = false}) {
+  Widget _label(String text) => Text(
+    text,
+    style: GoogleFonts.inter(
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+      color: const Color(0xFF374151),
+      letterSpacing: 0.8,
+    ),
+  );
+
+  Widget _inputField({
+    required TextEditingController ctrl,
+    required String hint,
+    required IconData icon,
+    TextInputType kb = TextInputType.text,
+  }) {
     return Container(
       height: 52,
       decoration: BoxDecoration(
-        color: readOnly ? Colors.grey.shade50 : Colors.white,
+        color: const Color(0xFFF3F4F6),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
       ),
       child: Row(children: [
         const SizedBox(width: 14),
-        Icon(icon, size: 18, color: AppTheme.textGrey),
+        Icon(icon, size: 18, color: const Color(0xFFAEB3BB)),
         const SizedBox(width: 10),
-        Expanded(child: TextField(
-          controller: ctrl,
-          keyboardType: kb,
-          readOnly: readOnly,
-          style: GoogleFonts.inter(fontSize: 14, color: readOnly ? AppTheme.textGrey : AppTheme.textDark),
-          decoration: InputDecoration(hintText: hint,
-              hintStyle: GoogleFonts.inter(color: AppTheme.textGrey, fontSize: 13),
-              border: InputBorder.none, isDense: true),
-        )),
+        Expanded(
+          child: TextField(
+            controller: ctrl,
+            keyboardType: kb,
+            style: GoogleFonts.inter(
+                fontSize: 14, color: const Color(0xFF111827)),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: GoogleFonts.inter(
+                  color: const Color(0xFFAEB3BB), fontSize: 13),
+              border: InputBorder.none,
+              isDense: true,
+            ),
+          ),
+        ),
       ]),
     );
   }
 
-  Widget _passField() {
+  Widget _passwordField() {
     return Container(
       height: 52,
-      decoration: BoxDecoration(color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.grey.shade200)),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F4F6),
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Row(children: [
         const SizedBox(width: 14),
-        Icon(Icons.lock_outline, size: 18, color: AppTheme.textGrey),
+        const Icon(Icons.lock_outline_rounded,
+            size: 18, color: Color(0xFFAEB3BB)),
         const SizedBox(width: 10),
-        Expanded(child: TextField(
-          controller: _passCtrl, obscureText: _obscure,
-          style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textDark),
-          decoration: InputDecoration(
-            hintText: '••••••••',
-            hintStyle: GoogleFonts.inter(color: AppTheme.textGrey, fontSize: 14),
-            border: InputBorder.none, isDense: true,
+        Expanded(
+          child: TextField(
+            controller: _passCtrl,
+            obscureText: _obscure,
+            style: GoogleFonts.inter(
+                fontSize: 14, color: const Color(0xFF111827)),
+            decoration: InputDecoration(
+              hintText: '••••••••',
+              hintStyle: GoogleFonts.inter(
+                  color: const Color(0xFFAEB3BB), fontSize: 14),
+              border: InputBorder.none,
+              isDense: true,
+            ),
           ),
-        )),
+        ),
         IconButton(
-          icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-              color: AppTheme.textGrey, size: 20),
+          icon: Icon(
+            _obscure
+                ? Icons.visibility_outlined
+                : Icons.visibility_off_outlined,
+            color: const Color(0xFFAEB3BB),
+            size: 20,
+          ),
           onPressed: () => setState(() => _obscure = !_obscure),
         ),
       ]),

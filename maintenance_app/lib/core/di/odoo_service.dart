@@ -234,11 +234,9 @@ class OdooService {
       );
       if (res.isNotEmpty) {
         _isPortalUser = res.first['share'] == true;
-        print('[OdooService] checkIsPortalUser: userId=$userId isPortal=$_isPortalUser');
         return _isPortalUser;
       }
     } catch (e) {
-      print('[OdooService] checkIsPortalUser error: $e');
     }
     return false;
   }
@@ -249,12 +247,10 @@ class OdooService {
       final info = await fetchTaskTimingInfo(taskId);
       final timerStart = info?['timer_start'];
       if (timerStart != null && timerStart.toString().isNotEmpty) {
-        print('[OdooService] fetchAppTimerStart: task=$taskId timer_start=$timerStart');
         return timerStart.toString();
       }
       return null;
     } catch (e) {
-      print('[OdooService] fetchAppTimerStart error: $e');
       return null;
     }
   }
@@ -263,7 +259,6 @@ class OdooService {
   Future<bool> verifyTimerRunning(int taskId) async {
     final timerStart = await fetchAppTimerStart(taskId);
     final isRunning = timerStart != null && timerStart.isNotEmpty;
-    print('[OdooService] verifyTimerRunning: task=$taskId isRunning=$isRunning timerStart=$timerStart');
     return isRunning;
   }
 
@@ -287,13 +282,11 @@ class OdooService {
           final result = decoded['result'] as Map<String, dynamic>;
           final tasks = List<Map<String, dynamic>>.from(result['tasks'] as List);
           if (tasks.isNotEmpty) {
-            print('[fetchMyTasks] /fsm/my_tasks OK → ${tasks.length} tasks');
             return tasks;
           }
         }
       }
     } catch (e) {
-      print('[fetchMyTasks] /fsm/my_tasks error: $e — falling back');
     }
 
     final baseTasks = await _fetchBaseTasks(userId);
@@ -378,7 +371,6 @@ class OdooService {
     return [];
   }
 
-
   /// Calls /fsm/task/types (sudo on server) to get task types for portal users.
   /// Returns a map of taskId → [typeId, typeName] or null.
   Future<Map<int, List<dynamic>>> fetchTaskTypes(List<int> taskIds) async {
@@ -406,12 +398,10 @@ class OdooService {
               result[int.parse(key)] = value;
             }
           });
-          print('[fetchTaskTypes] /fsm/task/types → ${result.length}/${taskIds.length} typed');
           return result;
         }
       }
     } catch (e) {
-      print('[fetchTaskTypes] error: $e');
     }
     return {};
   }
@@ -436,14 +426,12 @@ class OdooService {
       final sudoTypes = await fetchTaskTypes(taskIds);
       if (sudoTypes.isNotEmpty) {
         typeAssignment.addAll(sudoTypes);
-        print('[inject] sudo route got ${sudoTypes.length}/${taskIds.length} types ✓');
         return tasks.map((t) {
           final type = typeAssignment[t['id'] as int];
           return type != null ? {...t, 'fs_task_type_id': type} : t;
         }).toList();
       }
     } catch (e) {
-      print('[inject] sudo route error: $e');
     }
 
     List<Map<String, dynamic>> allTypes = [];
@@ -454,9 +442,7 @@ class OdooService {
         fields: ['id', 'name'],
         limit: 200,
       );
-      print('[inject] ${allTypes.length} types: ${allTypes.map((t) => t['name']).toList()}');
     } catch (e) {
-      print('[inject] fs.task.type read error: $e');
     }
 
     for (final typeRec in allTypes) {
@@ -477,15 +463,12 @@ class OdooService {
           typeAssignment[m['id'] as int] = [typeId, typeName];
         }
         if (matched.isNotEmpty) {
-          print('[inject] "$typeName" matched: ${matched.map((m) => m["id"]).toList()}');
         }
       } catch (e) {
-        print('[inject] type "$typeName" dot-notation error: $e');
       }
     }
 
     if (typeAssignment.isEmpty) {
-      print('[inject] dot-notation blocked — trying per-type user_ids queries');
       const kwMap = {
         'periodic': 'Periodic Maintenance',
         'urgent': 'Urgent',
@@ -518,7 +501,6 @@ class OdooService {
       }
     }
 
-    print('[inject] result: ${typeAssignment.length}/${taskIds.length} assigned');
     if (typeAssignment.isEmpty) return tasks;
 
     return tasks.map((t) {
@@ -625,11 +607,9 @@ class OdooService {
         }
       }
     } catch (e) {
-      print('[fetchPartnersByIds] /fsm/partners error: $e');
     }
 
     // Fallback if the endpoint hasn't been deployed yet or failed
-    print('[fetchPartnersByIds] using ORM fallback for ${ids.length} partners');
     final partners = await searchRead(
       model: 'res.partner',
       domain: [['id', 'in', ids]],
@@ -676,7 +656,6 @@ class OdooService {
         void Function(String)? onDebug,
       }) async {
     void dbg(String msg) {
-      print(msg);
       onDebug?.call(msg);
     }
 
@@ -842,18 +821,14 @@ class OdooService {
         if (decoded['error'] == null && decoded['result'] != null) {
           final result = decoded['result'] as Map<String, dynamic>;
           if (result['success'] == true) {
-            print('[saveWorksheet] saved via endpoint, record_id=${result['record_id']}');
             return true;
           }
-          print('[saveWorksheet] endpoint error: ${result['error']}');
         }
       }
     } catch (e) {
-      print('[saveWorksheet] endpoint exception: $e — falling back to callMethod');
     }
 
     if (_isPortalUser) {
-      print('[saveWorksheet] portal user — FSM endpoint failed, no ORM fallback');
       return false;
     }
 
@@ -902,14 +877,11 @@ class OdooService {
               final qty = (m['product_uom_qty'] ?? m['quantity'] ?? m['qty'] ?? 0);
               return (qty is num) ? qty > 0 : true;
             }).toList();
-            print('[fetchFSMMaterials] endpoint OK → ${mats.length} materials');
             return mats;
           }
-          print('[fetchFSMMaterials] endpoint error: ${result['error']}');
         }
       }
     } catch (e) {
-      print('[fetchFSMMaterials] endpoint error: $e — falling back');
     }
 
     try {
@@ -934,7 +906,6 @@ class OdooService {
               final qty = (l['product_uom_qty'] as num? ?? 0);
               return qty > 0;
             }).toList();
-            print('[fetchFSMMaterials] SOL fallback → ${nonZeroLines.length} lines');
             return nonZeroLines.map((l) {
               final prod = l['product_id'];
               final qty = (l['product_uom_qty'] ?? l['qty_delivered'] ?? 0);
@@ -948,14 +919,11 @@ class OdooService {
               };
             }).toList();
           } catch (e) {
-            print('[fetchFSMMaterials] SOL fallback error: $e');
           }
-          print('[fetchFSMMaterials] SOL fallback → 0 lines');
           return [];
         }
       }
     } catch (e) {
-      print('[fetchFSMMaterials] SOL fallback error: $e');
     }
 
     return [];
@@ -982,7 +950,6 @@ class OdooService {
         }
       }
     } catch (e) {
-      print('[fetchProductsViaFSM] error: $e');
     }
     return [];
   }
@@ -1076,7 +1043,6 @@ class OdooService {
     if (projectId != null) vals['project_id'] = projectId;
     if (employeeId != null) vals['employee_id'] = employeeId;
 
-    print('[OdooService] createTimesheetEntry task=$taskId hours=$hours project=$projectId employee=$employeeId date=$dateStr vals=$vals');
     for (int attempt = 0; attempt < 3; attempt++) {
       try {
         final result = await callMethod(
@@ -1084,19 +1050,16 @@ class OdooService {
           method: 'create',
           args: [vals],
         );
-        print('[OdooService] createTimesheetEntry result: $result');
         if (result is int && result > 0) {
           try {
             await callMethod(
               model: 'project.task', method: 'write',
               args: [[taskId], {'effective_hours': hours}],
             );
-            print('[OdooService] wrote effective_hours=$hours to task');
           } catch (e) { print('[OdooService] effective_hours write error: $e'); }
           return result;
         }
       } catch (e) {
-        print('[OdooService] createTimesheetEntry attempt $attempt error: $e');
         if (attempt < 2) await Future.delayed(const Duration(seconds: 1));
       }
     }
@@ -1122,24 +1085,20 @@ class OdooService {
       ).timeout(const Duration(seconds: 20));
       final raw = res.body.trim();
       if (raw.toLowerCase().startsWith('<!')) {
-        print('[OdooService] $endpoint returned HTML (session expired?)');
         return null;
       }
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       if (decoded['error'] != null) {
-        print('[OdooService] $endpoint JSON-RPC error: ${decoded['error']}');
         return null;
       }
       final result = decoded['result'];
       if (result is Map<String, dynamic>) {
         if (result['success'] == false || result['error'] != null) {
-          print('[OdooService] $endpoint app error: ${result['error']} (success=${result['success']})');
         }
         return result;
       }
       return null;
     } catch (e) {
-      print('[OdooService] $endpoint exception: $e');
       return null;
     }
   }
@@ -1152,7 +1111,6 @@ class OdooService {
     double? userLat,
     double? userLng,
   }) async {
-    print('[OdooService] startTask($taskId) portal=$_isPortalUser lat=$userLat lng=$userLng');
 
     final body = <String, dynamic>{'task_id': taskId};
     if (userLat != null) body['user_lat'] = userLat;
@@ -1162,13 +1120,11 @@ class OdooService {
 
     // Server explicitly rejected due to missing location
     if (r != null && r['error'] == 'no_location') {
-      print('[OdooService] startTask: no_location');
       return {'success': false, 'error': 'no_location', 'message': r['message']};
     }
 
     // Server rejected: outside geofence radius
     if (r != null && r['error'] == 'outside_geofence') {
-      print('[OdooService] startTask: outside_geofence dist=${r['distance_m']}m restriction=${r['restriction_m']}m');
       return {
         'success': false,
         'error': 'outside_geofence',
@@ -1179,29 +1135,28 @@ class OdooService {
     }
 
     if (r != null && r['success'] == true) {
-      print('[OdooService] startTask: route OK timer_start=${r['timer_start']}');
       if (_isPortalUser) {
-        print('[OdooService] startTask: portal — trusting route success, skip verify');
         return {'success': true, 'error': null, 'data': r};
       }
       final isRunning = await verifyTimerRunning(taskId);
       if (isRunning) {
-        print('[OdooService] startTask: verification OK');
         return {'success': true, 'error': null, 'data': r};
       }
-      print('[OdooService] startTask: server didn\'t persist timer_start after route success');
       return {'success': false, 'error': 'verify_failed'};
     }
 
-    if (_isPortalUser) {
-      final serverErr = r?['error'] ?? 'route returned null (network/session error)';
-      print('[OdooService] startTask: portal route FAILED — server said: $serverErr');
-      return {'success': false, 'error': serverErr};
-    }
-
-    // Internal user fallback
-    final ok = await _startTaskInternal(taskId);
-    return {'success': ok, 'error': ok ? null : 'internal_fallback_failed'};
+    // FIX: Do NOT fall back to _startTaskInternal when the route returns null
+    // (network error / timeout) or any other non-success response.
+    // The previous code called _startTaskInternal for internal users which
+    // bypasses the server-side geofence entirely — an internal user could start
+    // a task from anywhere simply by being offline or experiencing a transient
+    // network error.
+    //
+    // Correct behaviour: surface the error so the caller (MaintenanceScreen)
+    // can show a retry prompt. The user must be reachable by the server before
+    // a task can be started, because only the server can validate the fence.
+    final serverErr = r?['error'] ?? 'network_error';
+    return {'success': false, 'error': serverErr};
   }
 
   /// Legacy bool wrapper — kept for callers that don't need the error detail.
@@ -1213,7 +1168,6 @@ class OdooService {
   /// Start task via ORM directly, bypassing the server-side FSM location gate.
   /// Call this only AFTER Flutter-side GPS proximity check has already passed.
   Future<bool> startTaskBypassed(int taskId) async {
-    print('[OdooService] startTaskBypassed($taskId) — skipping location gate');
     return await _startTaskInternal(taskId);
   }
 
@@ -1232,7 +1186,6 @@ class OdooService {
               ? {'uid': _uid, 'active_id': taskId, 'active_ids': [taskId]}
               : {'active_id': taskId}},
         );
-        print('[OdooService] startTask ORM: $method OK');
         methodOk = true;
         break;
       } catch (e) { print('[OdooService] startTask ORM $method: $e'); }
@@ -1242,28 +1195,22 @@ class OdooService {
 
   // ── RESUME TASK (Portal-Safe) ─────────────────────────────────────────────
   Future<bool> resumeTask(int taskId) async {
-    print('[OdooService] resumeTask($taskId) portal=$_isPortalUser');
 
     final r = await _fsmTaskRoute('/fsm/task/resume', {'task_id': taskId});
     if (r != null && r['success'] == true) {
-      print('[OdooService] resumeTask: route OK timer_start=${r['timer_start']}');
       // FIX (portal): skip verifyTimerRunning for portal users — same race as startTask.
       if (_isPortalUser) {
-        print('[OdooService] resumeTask: portal — trusting route success, skip verify');
         return true;
       }
       final isRunning = await verifyTimerRunning(taskId);
       if (isRunning) {
-        print('[OdooService] resumeTask: verification OK');
         return true;
       }
-      print('[OdooService] resumeTask: server didn\'t persist timer_start after route success');
       return false;
     }
 
     if (_isPortalUser) {
       final serverErr = r?['error'] ?? 'route returned null (network/session error)';
-      print('[OdooService] resumeTask: portal route FAILED — server said: $serverErr');
       return false;
     }
 
@@ -1282,7 +1229,6 @@ class OdooService {
               ? {'uid': _uid, 'active_id': taskId, 'active_ids': [taskId]}
               : {'active_id': taskId}},
         );
-        print('[OdooService] resumeTask ORM: $method OK');
         methodOk = true;
         break;
       } catch (e) { print('[OdooService] resumeTask ORM $method: $e'); }
@@ -1292,32 +1238,26 @@ class OdooService {
 
   // ── PAUSE TASK (Portal-Safe) ──────────────────────────────────────────────
   Future<bool> pauseTask(int taskId) async {
-    print('[OdooService] pauseTask($taskId) portal=$_isPortalUser');
 
     final r = await _fsmTaskRoute('/fsm/task/pause', {'task_id': taskId});
     if (r != null && r['success'] == true) {
-      print('[OdooService] pauseTask: route OK');
       // FIX (portal): skip verifyTimerRunning for portal users.
       // After a direct write({'timer_start': False}) on the server, reading back
       // timer_start can still return the old value within the same request
       // cycle on some Odoo cache configurations, causing the verify to report
       // "still running" and pauseTask to return false even though it succeeded.
       if (_isPortalUser) {
-        print('[OdooService] pauseTask: portal — trusting route success, skip verify');
         return true;
       }
       // Verify timer is cleared on server
       final isRunning = await verifyTimerRunning(taskId);
       if (!isRunning) {
-        print('[OdooService] pauseTask: verification OK — timer cleared');
         return true;
       }
-      print('[OdooService] pauseTask: timer still running after route success');
       return false;
     }
 
     final serverErr = r?['error'] ?? 'route returned null (network/session error)';
-    print('[OdooService] pauseTask: FAILED — server said: $serverErr');
 
     if (_isPortalUser) return false;
 
@@ -1328,31 +1268,25 @@ class OdooService {
           kwargs: {'context': _uid != null
               ? {'uid': _uid, 'active_id': taskId, 'active_ids': [taskId]}
               : {}});
-      print('[OdooService] pauseTask ORM: action_timer_pause OK');
       return true;
     } catch (e) {
-      print('[OdooService] pauseTask ORM error: $e');
       return false;
     }
   }
 
   // ── STOP TASK (Portal-Safe) ───────────────────────────────────────────────
   Future<bool> stopTask(int taskId) async {
-    print('[OdooService] stopTask($taskId) portal=$_isPortalUser');
 
     final r = await _fsmTaskRoute('/fsm/task/pause', {'task_id': taskId});
     if (r != null && r['success'] == true) {
-      print('[OdooService] stopTask: route pause OK');
       final isRunning = await verifyTimerRunning(taskId);
       if (!isRunning) {
-        print('[OdooService] stopTask: verification OK');
         return true;
       }
       return false;
     }
 
     if (_isPortalUser) {
-      print('[OdooService] stopTask: portal user — route failed, not falling back to ORM');
       return false;
     }
 
@@ -1363,7 +1297,6 @@ class OdooService {
       try {
         await callMethod(model: 'project.task', method: 'write',
             args: [[taskId], vals]);
-        print('[OdooService] stopTask: wrote $vals');
         return true;
       } catch (e) { print('[OdooService] stopTask write error: $e'); }
     }
@@ -1556,6 +1489,7 @@ class OdooService {
   Future<bool> markTaskDone(
     int taskId, {
     double elapsedHours = 0,
+    int elapsedSeconds = 0,          // ← preferred: seconds for full accuracy
     String description = 'Maintenance visit',
     // Optional: pass worksheet data to save atomically in the same request.
     String? worksheetModel,
@@ -1567,11 +1501,20 @@ class OdooService {
     double? userLat,
     double? userLng,
   }) async {
-    print('[OdooService] markTaskDone($taskId) elapsedHours=$elapsedHours portal=$_isPortalUser bypass=$bypassLocationCheck lat=$userLat lng=$userLng');
+    // Prefer seconds; fall back to hours when seconds is 0.
+    final int canonicalSecs = elapsedSeconds > 0
+        ? elapsedSeconds
+        : (elapsedHours * 3600).round();
+    final double canonicalHours = canonicalSecs / 3600.0;
+
+    print('[OdooService] markTaskDone($taskId) elapsedSecs=$canonicalSecs '
+          'elapsedHours=${canonicalHours.toStringAsFixed(4)} '
+          'portal=$_isPortalUser bypass=$bypassLocationCheck lat=$userLat lng=$userLng');
 
     final body = <String, dynamic>{
-      'task_id': taskId,
-      'elapsed_hours': elapsedHours,
+      'task_id':          taskId,
+      'elapsed_seconds':  canonicalSecs,   // server uses this first (precise)
+      'elapsed_hours':    canonicalHours,  // kept for backward compat
       'description': description,
       if (bypassLocationCheck) 'bypass_location_check': true,
       if (userLat != null) 'user_lat': userLat,
@@ -1591,19 +1534,16 @@ class OdooService {
 
     // Server explicitly rejected due to missing customer location.
     if (r != null && r['error'] == 'no_location') {
-      print('[OdooService] markTaskDone: no_location');
       throw Exception('no_location:${r["message"] ?? "Customer location is not set."}');
     }
 
     // Server rejected: already completed
     if (r != null && r['error'] == 'already_completed') {
-      print('[OdooService] markTaskDone: already_completed');
       throw Exception('already_completed:${r["message"] ?? "Task already completed."}');
     }
 
     // Server rejected: outside geofence radius
     if (r != null && r['error'] == 'outside_geofence') {
-      print('[OdooService] markTaskDone: outside_geofence dist=${r['distance_m']}m restriction=${r['restriction_m']}m');
       throw Exception('outside_geofence:${r["message"] ?? "Outside allowed radius."}');
     }
 
@@ -1617,7 +1557,6 @@ class OdooService {
     }
 
     final errorMsg = r?['error'] ?? 'route returned null (network/session error)';
-    print('[OdooService] markTaskDone: FAILED — $errorMsg');
     return false;
   }
 
@@ -1656,17 +1595,14 @@ class OdooService {
         }),
       ).timeout(const Duration(seconds: 30));
       final raw = res.body.trim();
-      print('[addMaterialsBatch] endpoint raw: $raw');
       if (!raw.toLowerCase().startsWith('<!')) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
         if (decoded['error'] == null && decoded['result'] != null) {
           final result = decoded['result'] as Map<String, dynamic>;
           if (result['success'] == true) return result;
-          print('[addMaterialsBatch] endpoint failed: ${result['error']}');
         }
       }
     } catch (e) {
-      print('[addMaterialsBatch] endpoint error: $e');
     }
 
     final results = <Map<String, dynamic>>[];
@@ -1707,15 +1643,12 @@ class OdooService {
         }),
       ).timeout(const Duration(seconds: 20));
       final raw = res.body.trim();
-      print('[addMaterialToTask] endpoint response: $raw');
       if (!raw.toLowerCase().startsWith('<!')) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
         if (decoded['error'] != null) {
-          print('[addMaterialToTask] JSON-RPC error: ${decoded['error']}');
         } else if (decoded['result'] != null) {
           final result = decoded['result'] as Map<String, dynamic>;
           if (result['success'] == true) return null;
-          print('[addMaterialToTask] endpoint error: ${result['error']} results: ${result['results']}');
           final firstError = (result['results'] as List? ?? [])
               .where((r) => r['success'] != true)
               .map((r) => r['error']?.toString() ?? '')
@@ -1725,11 +1658,9 @@ class OdooService {
         }
       }
     } catch (e) {
-      print('[addMaterialToTask] sudo endpoint error: $e — fallback');
     }
 
     if (_isPortalUser) {
-      print('[addMaterialToTask] portal user — FSM endpoint failed, no ORM fallback');
       return 'Could not add material. Please check your connection and try again.';
     }
 
@@ -1951,23 +1882,18 @@ class OdooService {
         }),
       ).timeout(const Duration(seconds: 15));
       final raw = res.body.trim();
-      print('[deleteMaterial] endpoint response: $raw');
       if (!raw.toLowerCase().startsWith('<!')) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
         if (decoded['error'] != null) {
-          print('[deleteMaterial] endpoint JSON-RPC error: ${decoded['error']}');
         } else if (decoded['result'] != null) {
           final result = decoded['result'] as Map<String, dynamic>;
           if (result['success'] == true) return true;
-          print('[deleteMaterial] endpoint returned success=false: ${result['error']}');
         }
       }
     } catch (e) {
-      print('[deleteMaterial] endpoint exception: $e — trying fallback');
     }
 
     if (_isPortalUser) {
-      print('[deleteMaterial] portal user — FSM endpoint failed, no ORM fallback');
       return false;
     }
 
@@ -1976,10 +1902,8 @@ class OdooService {
         model: 'sale.order.line', method: 'write',
         args: [[materialId], {'product_uom_qty': 0}],
       );
-      print('[deleteMaterial] fallback set qty=0 on SOL succeeded');
       return true;
     } catch (e) {
-      print('[deleteMaterial] fallback set qty=0 on SOL failed: $e');
     }
 
     return false;
@@ -2020,18 +1944,15 @@ class OdooService {
           final result = Map<String, dynamic>.from(
               decoded['result'] as Map<String, dynamic>);
           if (result.containsKey('timer_start')) {
-            print('[fetchTaskTimingInfo] route OK: timer_start=${result['timer_start']}');
             return result;
           }
         }
       }
     } catch (e) {
-      print('[fetchTaskTimingInfo] route error: $e — ORM fallback');
     }
 
     // ── 2. ORM fallback (internal users only) ────────────────────────────
     if (_isPortalUser) {
-      print('[fetchTaskTimingInfo] portal user with no route response');
       return null;
     }
 
@@ -2082,37 +2003,72 @@ class OdooService {
   /// Fetch partner location data for a task via the dedicated sudo endpoint.
   /// Portal users cannot searchRead res.partner directly, so this route
   /// returns google_map_link_manual / lat / lng with sudo access.
+  ///
+  /// Return contract:
+  ///   • Returns the result Map (with restriction_m, lat, lng, etc.) whenever
+  ///     the server responds with valid JSON — regardless of success flag.
+  ///     Callers must NOT treat a non-success response as "no restriction":
+  ///     they should read restriction_m if present, or fall back to 0.
+  ///   • Throws on network / timeout errors so the caller can distinguish
+  ///     "could not reach server" from "server responded without restriction".
   Future<Map<String, dynamic>?> fetchTaskLocation(int taskId) async {
-    try {
-      final res = await http.post(
-        Uri.parse('$baseUrl/fsm/task/location'),
-        headers: {
-          'Content-Type': 'application/json',
-          if (_sessionId != null) 'Cookie': 'session_id=$_sessionId',
-        },
-        body: jsonEncode({
-          'jsonrpc': '2.0', 'method': 'call', 'id': 1,
-          'params': {'task_id': taskId},
-        }),
-      ).timeout(const Duration(seconds: 10));
-      final raw = res.body.trim();
-      if (!raw.toLowerCase().startsWith('<!')) {
+    // Up to 2 attempts with a short delay between them to handle transient
+    // network hiccups without waiting a full 10 s per attempt.
+    Exception? lastError;
+    for (int attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await Future.delayed(const Duration(seconds: 2));
+      try {
+        final res = await http.post(
+          Uri.parse('$baseUrl/fsm/task/location'),
+          headers: {
+            'Content-Type': 'application/json',
+            if (_sessionId != null) 'Cookie': 'session_id=$_sessionId',
+          },
+          body: jsonEncode({
+            'jsonrpc': '2.0', 'method': 'call', 'id': 1,
+            'params': {'task_id': taskId},
+          }),
+        ).timeout(const Duration(seconds: 10));
+
+        final raw = res.body.trim();
+        // An HTML body means the session expired (login redirect) — treat as
+        // a network-level error so we retry / surface it to the caller.
+        if (raw.toLowerCase().startsWith('<!')) {
+          lastError = Exception('session expired or unexpected HTML response');
+          continue;
+        }
+
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
-        if (decoded['error'] == null && decoded['result'] is Map) {
+
+        // Odoo-level JSON-RPC error (e.g. access-rights exception on the
+        // server).  Treat as network-class error — rethrow after retries.
+        if (decoded['error'] != null) {
+          lastError = Exception('server error: ${decoded['error']}');
+          continue;
+        }
+
+        if (decoded['result'] is Map) {
           final result = Map<String, dynamic>.from(
               decoded['result'] as Map<String, dynamic>);
-          if (result['success'] == true) {
-            print('[fetchTaskLocation] OK task=$taskId '
-                'manual=${result['google_map_link_manual']} '
-                'lat=${result['partner_latitude']}');
-            return result;
-          }
+          print('[fetchTaskLocation] response task=$taskId success=${result['success']} '
+              'restriction_m=${result['restriction_m']} '
+              'manual=${result['google_map_link_manual']} '
+              'lat=${result['partner_latitude']}');
+          // Return the result even when success == false so the caller can
+          // still read restriction_m if the server included it.
+          return result;
         }
+
+        // Unexpected response shape — not a retryable network error, just
+        // return null so the caller proceeds without a restriction.
+        return null;
+      } catch (e) {
+        lastError = e is Exception ? e : Exception(e.toString());
       }
-    } catch (e) {
-      print('[fetchTaskLocation] error: $e');
     }
-    return null;
+    // All attempts exhausted — rethrow so the caller can show a connectivity
+    // error and block the start rather than silently bypassing the geofence.
+    throw lastError ?? Exception('fetchTaskLocation failed after retries');
   }
 
   Future<List<Map<String, dynamic>>> fetchSurveyTasks(int userId) async {
@@ -2183,18 +2139,14 @@ class OdooService {
         if (decoded['error'] == null && decoded['result'] is Map) {
           final result = Map<String, dynamic>.from(decoded['result'] as Map);
           if (result['success'] == true) {
-            print('[uploadSignature] OK task=$taskId attachment_id=${result['attachment_id']}');
             return (success: true, attachmentId: result['attachment_id'] as int?, error: null);
           }
           final err = result['error']?.toString() ?? 'Unknown error';
-          print('[uploadSignature] server error: $err');
           return (success: false, attachmentId: null, error: err);
         }
       }
-      print('[uploadSignature] unexpected response status=${res.statusCode}');
       return (success: false, attachmentId: null, error: 'Server error ${res.statusCode}');
     } catch (e) {
-      print('[uploadSignature] exception: $e');
       return (success: false, attachmentId: null, error: e.toString());
     }
   }
@@ -2228,7 +2180,6 @@ class OdooService {
         }
       }
     } catch (e) {
-      print('[checkSignatureStatus] error: $e');
     }
     return (hasSig: false, sigDate: null);
   }
@@ -2262,14 +2213,12 @@ class OdooService {
           if (result['success'] == true && result['has_signature'] == true) {
             final b64 = result['signature_b64'];
             if (b64 is String && b64.isNotEmpty) {
-              print('[fetchSignatureBytes] ✅ strategy-0: found via /fetch endpoint');
               return base64Decode(b64);
             }
           }
         }
       }
     } catch (e) {
-      print('[fetchSignatureBytes] strategy-0 error: $e');
     }
 
     // ── Strategy 1: x_customer_signature field via call_kw ───────────────────
@@ -2299,14 +2248,12 @@ class OdooService {
           if (records.isNotEmpty) {
             final b64 = records[0]['x_customer_signature'];
             if (b64 is String && b64.isNotEmpty && b64 != 'false') {
-              print('[fetchSignatureBytes] ✅ strategy-1: found in x_customer_signature');
               return base64Decode(b64);
             }
           }
         }
       }
     } catch (e) {
-      print('[fetchSignatureBytes] strategy-1 error: $e');
     }
 
     // ── Strategy 2: ir.attachment linked to task ──────────────────────────────
@@ -2350,17 +2297,14 @@ class OdooService {
           if (sigAttach != null) {
             final b64 = sigAttach['datas'];
             if (b64 is String && b64.isNotEmpty && b64 != 'false') {
-              print('[fetchSignatureBytes] ✅ strategy-2: found in ir.attachment: ${sigAttach['name']}');
               return base64Decode(b64);
             }
           }
         }
       }
     } catch (e) {
-      print('[fetchSignatureBytes] strategy-2 error: $e');
     }
 
-    print('[fetchSignatureBytes] ❌ no signature found for task=$taskId');
     return null;
   }
 

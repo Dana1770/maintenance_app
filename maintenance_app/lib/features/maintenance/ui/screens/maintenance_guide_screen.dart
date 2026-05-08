@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../spare_parts/ui/screens/spare_parts_screen.dart';
 
 class MaintenanceGuideScreen extends StatefulWidget {
   const MaintenanceGuideScreen({super.key});
@@ -29,7 +28,7 @@ class _MaintenanceGuideScreenState extends State<MaintenanceGuideScreen> {
         backgroundColor: AppTheme.background,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 18),
+          icon: const Icon(Icons.arrow_back_ios_new, size: 18),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text('Maintenance #39254',
@@ -269,33 +268,6 @@ class _MaintenanceGuideScreenState extends State<MaintenanceGuideScreen> {
             ),
             const SizedBox(height: 14),
             // Spare Parts button
-            GestureDetector(
-              onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const SparePartsScreen())),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                decoration: BoxDecoration(
-                  color: AppTheme.textDark,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.inventory_2_outlined,
-                        color: Colors.white, size: 20),
-                    const SizedBox(width: 8),
-                    Text('Spare Parts Management',
-                        style: GoogleFonts.inter(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white)),
-                  ],
-                ),
-              ),
-            ),
             const SizedBox(height: 14),
             // Customer Feedback
             Text('CUSTOMER FEEDBACK',

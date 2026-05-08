@@ -10,9 +10,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/shared_widgets/empty_state.dart';
 import '../../../../core/di/odoo_cubit.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/di/timer_service.dart';
+import '../../../auth/logic/language_cubit.dart';
 import '../../../maintenance/ui/screens/maintenance_screen.dart';
 import '../../../maintenance/ui/screens/all_tasks_screen.dart';
 
@@ -35,6 +37,7 @@ class CustomerDetailScreen extends StatefulWidget {
 class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
   List<Map<String, dynamic>> _allTasks = [];
   bool _loading = true;
+  Map<String, dynamic>? _freshCustomer; // fetched partner with phone/mobile
 
   @override
   void initState() {
@@ -45,51 +48,78 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
   Future<void> _loadData() async {
     final odoo = context.read<OdooCubit>();
     final cId  = widget.customer['id'] as int;
-
-    final fromMemory = odoo.myTasks.where((t) {
-      final p = t['partner_id'];
-      if (p is List && p.isNotEmpty) return p[0] == cId;
-      return false;
-    }).toList();
-
-    if (fromMemory.isNotEmpty) {
-      if (mounted) {
-        setState(() {
-          _allTasks = fromMemory.where((t) => _matchesFilterType(t)).toList();
-          _loading  = false;
-        });
-      }
-      return;
-    }
-
-    final fromWidget = widget.tasks.where((t) => _matchesFilterType(t)).toList();
-    if (fromWidget.isNotEmpty) {
-      if (mounted) {
-        setState(() {
-          _allTasks = fromWidget;
-          _loading  = false;
-        });
-      }
-      return;
-    }
-
     final service = odoo.service;
-    if (service == null) {
-      if (mounted) setState(() => _loading = false);
-      return;
-    }
-    try {
-      final fetched = await service.fetchTasksForPartner(
-          cId, userId: odoo.loggedUid);
-      if (mounted) {
-        setState(() {
-          _allTasks = fetched.where((t) => _matchesFilterType(t)).toList();
-          _loading  = false;
-        });
+
+    // ── Always fetch fresh partner data in parallel with task loading ──────
+    Future<void> fetchPartner() async {
+      if (service == null) return;
+      try {
+        final partners = await service.searchRead(
+          model: 'res.partner',
+          domain: [['id', '=', cId]],
+          fields: ['id', 'name', 'phone', 'mobile', 'email', 'street', 'city',
+            'image_128', 'google_map_link', 'google_map_link_manual',
+            'partner_latitude', 'partner_longitude'],
+          limit: 1,
+        );
+        if (partners.isNotEmpty && mounted) {
+          final p = Map<String, dynamic>.from(partners.first);
+          print('[CustomerDetail] partner=$cId phone=${p['phone']} mobile=${p['mobile']}');
+          setState(() => _freshCustomer = p);
+        }
+      } catch (e) {
+        print('[CustomerDetail] partner fetch error: $e');
       }
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
     }
+
+    // ── Load tasks ─────────────────────────────────────────────────────────
+    Future<void> fetchTasks() async {
+      final fromMemory = odoo.myTasks.where((t) {
+        final p = t['partner_id'];
+        if (p is List && p.isNotEmpty) return p[0] == cId;
+        return false;
+      }).toList();
+
+      if (fromMemory.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _allTasks = fromMemory.where((t) => _matchesFilterType(t)).toList();
+            _loading  = false;
+          });
+        }
+        return;
+      }
+
+      final fromWidget = widget.tasks.where((t) => _matchesFilterType(t)).toList();
+      if (fromWidget.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _allTasks = fromWidget;
+            _loading  = false;
+          });
+        }
+        return;
+      }
+
+      if (service == null) {
+        if (mounted) setState(() => _loading = false);
+        return;
+      }
+      try {
+        final fetched = await service.fetchTasksForPartner(cId, userId: odoo.loggedUid);
+        if (mounted) {
+          setState(() {
+            _allTasks = fetched.where((t) => _matchesFilterType(t)).toList();
+            _loading  = false;
+          });
+        }
+      } catch (_) {
+        if (mounted) setState(() => _loading = false);
+      }
+    }
+
+    // Run both in parallel
+    await Future.wait([fetchPartner(), fetchTasks()]);
   }
 
   bool _matchesFilterType(Map<String, dynamic> task) {
@@ -114,21 +144,24 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
     }
   }
 
-  String get _taskTypeName {
+  String _taskTypeNameLocalized(BuildContext context) {
+    final l = AppLocalizations.of(context);
     for (final t in widget.tasks) {
       final tf = t['fs_task_type_id'];
       if (tf is List && tf.length > 1) {
+        final raw = tf[1].toString().toLowerCase();
+        if (raw.contains('emergency') || raw.contains('urgent') ||
+            raw.contains('طارئ'))   return l.t('emergency_tab');
+        if (raw.contains('periodic') || raw.contains('دوري'))
+          return l.t('periodic_tab');
+        // Unknown type — return as-is capitalized
         final name = tf[1].toString();
-        return name.isNotEmpty
-            ? name[0].toUpperCase() + name.substring(1)
-            : name;
+        return name.isNotEmpty ? name[0].toUpperCase() + name.substring(1) : name;
       }
     }
     switch (widget.filterType) {
-      case 'emergency':   return 'Emergency';
-      case 'survey':      return 'Survey';
-      case 'spare_parts': return 'Spare Parts';
-      default:            return 'Periodic Maintenance';
+      case 'emergency':   return l.t('emergency_tab');
+      default:            return l.t('periodic_tab');
     }
   }
 
@@ -162,17 +195,28 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l    = AppLocalizations.of(context);
+    final isAr = context.watch<LanguageCubit>().state.locale.languageCode == 'ar';
     Map<String, dynamic> c = widget.customer;
     try {
       final odoo = context.read<OdooCubit>();
       final fulls = odoo.customers.where((x) => x['id'] == c['id']).toList();
       if (fulls.isNotEmpty) c = fulls.first;
     } catch (_) {}
+    // Override with fresh partner data if available (ensures phone/mobile present)
+    if (_freshCustomer != null) c = _freshCustomer!;
+
+    // Odoo returns false (bool) for empty fields — filter those out
+    String _odooPhone(dynamic val) {
+      if (val == null || val == false) return '';
+      final s = val.toString().trim();
+      return (s == 'false' || s == 'null') ? '' : s;
+    }
 
     final name    = c['name']?.toString() ?? 'Customer';
-    final phone   = (c['phone']?.toString() ?? '').isNotEmpty
-        ? c['phone']!.toString()
-        : c['mobile']?.toString() ?? '';
+    final phone   = _odooPhone(c['phone']).isNotEmpty
+        ? _odooPhone(c['phone'])
+        : _odooPhone(c['mobile']);
     final address = [c['street'] ?? '', c['city'] ?? '']
         .where((s) => s.toString().isNotEmpty).join(', ');
     final googleMapLink = (c['google_map_link']?.toString() ?? '').trim();
@@ -187,21 +231,23 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
     final start   = _startTask;
     final hasLogo = c['image_128'] != null && c['image_128'] != false;
 
-    return Scaffold(
-      backgroundColor: AppTheme.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 18, color: AppTheme.textDark),
-          onPressed: () => Navigator.pop(context),
+    return Directionality(
+      textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
+      child: Scaffold(
+        backgroundColor: AppTheme.background,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_ios_new, size: 18, color: AppTheme.textDark),
+            onPressed: () => Navigator.pop(context),
+          ),
+          title: Text(l.t('customer_details'),
+              style: GoogleFonts.inter(
+                  fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+          centerTitle: true,
         ),
-        title: Text('Views Details',
-            style: GoogleFonts.inter(
-                fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-        centerTitle: true,
-      ),
-      body: SingleChildScrollView(
+        body: SingleChildScrollView(
         child: Column(children: [
 
           Container(
@@ -238,19 +284,57 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                       color: AppTheme.textDark),
                   textAlign: TextAlign.center),
               const SizedBox(height: 4),
-              Text(_taskTypeName,
+              Text(_taskTypeNameLocalized(context),
                   style: GoogleFonts.inter(
                       fontSize: 13, color: AppTheme.textGrey)),
               const SizedBox(height: 20),
 
               Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                _actionBtn(Icons.phone_outlined, 'Call',
-                    () => _launch('tel:${phone.replaceAll(' ', '')}')),
+                _actionBtn(Icons.phone_outlined, l.t('call'), () {
+                  if (phone.isEmpty) {
+                    final l = AppLocalizations.of(context);
+                    showDialog(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18)),
+                        title: Row(children: [
+                          const Icon(Icons.phone_disabled_outlined,
+                              color: Colors.red, size: 22),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(l.t('no_phone_title'),
+                                style: GoogleFonts.inter(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.textDark)),
+                          ),
+                        ]),
+                        content: Text(l.t('no_phone_body'),
+                            style: GoogleFonts.inter(
+                                fontSize: 13,
+                                color: AppTheme.textGrey,
+                                height: 1.5)),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: Text(l.t('ok'),
+                                style: GoogleFonts.inter(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.primary)),
+                          ),
+                        ],
+                      ),
+                    );
+                  } else {
+                    _launch('tel:${phone.replaceAll(' ', '')}');
+                  }
+                }),
                 _vDivider(),
-                _actionBtnImage('', 'WhatsApp',
+                _actionBtnImage('', l.t('whatsapp'),
                     () => _sendWhatsApp(start)),
                 _vDivider(),
-                _actionBtn(Icons.location_on_outlined, 'Location',
+                _actionBtn(Icons.location_on_outlined, l.t('location'),
                     () => _checkAndShowLocation(mapUrl)),
               ]),
             ]),
@@ -305,7 +389,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                                 ]),
                                 const SizedBox(height: 3),
                               ] else ...[
-                                Text('Start Visit number: #${start['id']}',
+                                Text('${l.t('visit_number')}${start['id']}',
                                     style: GoogleFonts.inter(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w800,
@@ -327,8 +411,8 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                                 borderRadius: BorderRadius.circular(12)),
                             child: Text(
                               ts.isStarted(tid)
-                                  ? (isPaused ? 'Resume' : 'Continue')
-                                  : 'Start Visit',
+                                  ? (isPaused ? l.t('resume') : l.t('start_visit'))
+                                  : l.t('start_visit'),
                               style: GoogleFonts.inter(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
@@ -347,7 +431,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text('${_taskTypeName} History',
+              Text(l.t('maintenance_history'),
                   style: GoogleFonts.inter(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
@@ -358,9 +442,9 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                       builder: (_) => AllTasksScreen(
                             customer: widget.customer,
                             tasks   : _allTasks,
-                            title   : '${_taskTypeName} History',
+                            title   : l.t('maintenance_history'),
                           ))),
-                  child: Text('View all',
+                  child: Text(l.t('view_all'),
                       style: GoogleFonts.inter(
                           fontSize: 13,
                           color: AppTheme.primary,
@@ -377,19 +461,9 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
               child: Center(child: CircularProgressIndicator(color: AppTheme.primary)),
             )
           else if (_allTasks.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14)),
-                child: Center(
-                  child: Text('No tasks found for this customer.',
-                      style: GoogleFonts.inter(
-                          fontSize: 13, color: AppTheme.textGrey)),
-                ),
-              ),
+            const EmptyState(
+              message: 'لا توجد مهام لهذا العميل',
+              icon: Icons.assignment_outlined,
             )
           else
             Padding(
@@ -401,6 +475,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
 
           const SizedBox(height: 24),
         ]),
+      ),
       ),
     );
   }
@@ -564,6 +639,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
   }
 
   Future<void> _startVisit(Map<String, dynamic> task) async {
+    final l = AppLocalizations.of(context);
     Map<String, dynamic> c = widget.customer;
     final OdooCubit odoo;
     try {
@@ -585,9 +661,16 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
     bool serverSaysHasLocation = false;
 
     if (odoo.service != null) {
-      try {
-        final taskId = task['id'] as int?;
-        if (taskId != null) {
+      final taskId = task['id'] as int?;
+      if (taskId != null) {
+        // fetchTaskLocation now:
+        //  • Returns a Map (possibly with success=false) when the server
+        //    responds — we can still read restriction_m from it.
+        //  • Returns null when the server responded but the shape was
+        //    unexpected — treat as "no restriction known", proceed.
+        //  • Throws when there is a real network / timeout error — block
+        //    the start because we cannot verify the geofence.
+        try {
           final taskLocData = await odoo.service!.fetchTaskLocation(taskId);
           if (taskLocData != null) {
             final merged = Map<String, dynamic>.from(c);
@@ -607,7 +690,6 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
             c = merged;
             resolved = _resolveLocation(c, task);
 
-
             serverSaysHasLocation = taskLocData['has_location'] == true;
 
             final rm = taskLocData['restriction_m'];
@@ -618,13 +700,49 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
             debugPrint('[StartVisit] fetchTaskLocation: serverHasLoc=$serverSaysHasLocation '
                 'hasAnyLocation=${resolved.hasAnyLocation} custLat=${resolved.custLat} '
                 'manualLink=${resolved.manualLink} restrictionM=$restrictionM');
+          } else {
+            // Server responded but with an unexpected format — no restriction
+            // data available, proceed with restrictionM=0.  The server-side
+            // geofence on /fsm/task/start is still the final enforcement layer.
           }
+        } catch (e) {
+          // A real network / timeout error — we cannot verify the restriction.
+          // Block the start so the technician cannot bypass the geofence by
+          // being offline.
+          if (!mounted) return;
+          showDialog(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              title: Row(children: [
+                const Icon(Icons.cloud_off_outlined, color: Colors.red, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(l.t('connection_error'),
+                      style: GoogleFonts.inter(
+                          fontSize: 16, fontWeight: FontWeight.w700,
+                          color: AppTheme.textDark)),
+                ),
+              ]),
+              content: Text(
+                'Could not reach the server to verify the geofence restriction.\n'
+                'Please check your connection and try again.',
+                style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey, height: 1.5),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(l.t('ok'),
+                      style: GoogleFonts.inter(
+                          fontWeight: FontWeight.w600, color: AppTheme.primary)),
+                ),
+              ],
+            ),
+          );
+          return;
         }
-      } catch (e) {
-        debugPrint('[StartVisit] fetchTaskLocation error: $e');
       }
     }
-
 
     if (!mounted) return;
     await _showLocationDistanceSheet(
@@ -639,7 +757,6 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
     );
   }
 
-
   Future<void> _showLocationDistanceSheet({
     required String customerName,
     required double? custLat,
@@ -651,6 +768,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
     int restrictionM = 0,
   }) async {
     if (!mounted) return;
+    final l = AppLocalizations.of(context);
 
     bool spinnerOpen = true;
     showDialog(
@@ -704,8 +822,10 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
     Color distanceColor;
     IconData distanceIcon;
 
-
-    final double _kThreshold = restrictionM > 0 ? restrictionM.toDouble() : 500.0;
+    // restriction_m == 0  → no geofence, always allow regardless of distance.
+    // restriction_m  > 0  → strictly enforce: block if distance > restriction.
+    final bool   hasRestriction = restrictionM > 0;
+    final double _kThreshold    = hasRestriction ? restrictionM.toDouble() : 0.0;
 
     final bool canStart;
     String?    blockReason;
@@ -713,14 +833,23 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
     if (!hasAnyLocation) {
       canStart    = false;
       blockReason = 'No location is set for this customer.\nPlease ask the admin to add a GPS location or map link before starting.';
+    } else if (!hasRestriction) {
+      // ✅ No geofence configured → always allow start.
+      canStart    = true;
+      blockReason = null;
     } else if (custLat == null || custLng == null) {
+      // Restriction is set but we couldn't extract coordinates → block.
       canStart    = false;
-      blockReason = 'Customer location must include valid latitude/longitude so distance can be validated before starting.';
+      blockReason = 'Customer location must include valid GPS coordinates (lat/lng) so the ${restrictionM}m restriction can be validated.\nPlease ask the admin to geocode the customer address.';
+    } else if (locationPermissionDenied) {
+      // Restriction is set but we can't read user GPS → block.
+      canStart    = false;
+      blockReason = 'Location permission is required to verify you are within ${restrictionM}m of the customer before starting.';
     } else if (distMetres != null) {
       canStart = distMetres <= _kThreshold;
       if (!canStart) {
-        final isKm = distMetres >= 1000;
-        final str  = isKm
+        final isKm     = distMetres >= 1000;
+        final str      = isKm
             ? '${(distMetres / 1000).toStringAsFixed(1)} km'
             : '${distMetres.toStringAsFixed(0)} m';
         final limitStr = _kThreshold >= 1000
@@ -728,12 +857,10 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
             : '${_kThreshold.toStringAsFixed(0)} m';
         blockReason = 'You are $str away from the customer.\nYou must be within $limitStr to start.';
       }
-    } else if (locationPermissionDenied) {
-      canStart    = false;
-      blockReason = 'Location permission is required to validate your distance from the customer before starting.';
     } else {
+      // GPS read failed while restriction is active → block.
       canStart    = false;
-      blockReason = 'Unable to read your current location. Please enable GPS and try again.';
+      blockReason = 'Unable to read your GPS location. Please enable location services and try again.\n(Required: within ${restrictionM}m of customer)';
     }
 
     if (!hasAnyLocation) {
@@ -754,12 +881,15 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
       distanceIcon  = Icons.gps_off_outlined;
     } else if (distMetres != null && distMetres < 1000) {
       distanceLabel = '${distMetres.toStringAsFixed(0)} m away';
-      distanceColor = distMetres <= _kThreshold ? Colors.green : Colors.red;
-      distanceIcon  = distMetres <= _kThreshold ? Icons.near_me : Icons.directions_car_outlined;
+      // No restriction → always green (informational). With restriction → red if over limit.
+      final withinLimit = !hasRestriction || distMetres <= _kThreshold;
+      distanceColor = withinLimit ? Colors.green : Colors.red;
+      distanceIcon  = withinLimit ? Icons.near_me : Icons.directions_car_outlined;
     } else {
       distanceLabel = '${((distMetres ?? 0) / 1000).toStringAsFixed(1)} km away';
-      distanceColor = Colors.red;
-      distanceIcon  = Icons.directions_car_outlined;
+      final withinLimit = !hasRestriction || (distMetres != null && distMetres <= _kThreshold);
+      distanceColor = withinLimit ? Colors.green : Colors.red;
+      distanceIcon  = withinLimit ? Icons.near_me : Icons.directions_car_outlined;
     }
 
     await showModalBottomSheet(
@@ -798,7 +928,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                         fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.textDark),
                     overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
-                Text('Customer Location',
+                Text(l.t('customer_location'),
                     style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textGrey)),
               ])),
             ]),
@@ -822,7 +952,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                 ),
                 const SizedBox(width: 14),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Distance to Customer',
+                  Text(l.t('distance_to_customer'),
                       style: GoogleFonts.inter(
                           fontSize: 11, fontWeight: FontWeight.w600,
                           color: AppTheme.textGrey, letterSpacing: 0.3)),
@@ -875,7 +1005,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                           borderRadius: BorderRadius.circular(14))),
                   icon: const Icon(Icons.navigation_outlined,
                       color: AppTheme.primary, size: 18),
-                  label: Text('Open in Maps',
+                  label: Text(l.t('open_in_maps'),
                       style: GoogleFonts.inter(
                           color: AppTheme.primary, fontWeight: FontWeight.w700)),
                 ),
@@ -903,7 +1033,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                     color: canStart ? Colors.white : Colors.grey.shade500,
                     size: 20),
                 label: Text(
-                    canStart ? 'Start Visit' : 'Cannot Start — Not at Location',
+                    canStart ? l.t('start_visit') : l.t('not_at_location_title'),
                     style: GoogleFonts.inter(
                         color: canStart ? Colors.white : Colors.grey.shade600,
                         fontWeight: FontWeight.w800,
@@ -1105,28 +1235,12 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
       }
     }
 
-    // Fetch signature bytes from server
-    // Try the current/active task first, then fall back to checking all history tasks
+    // Fetch signature bytes for THIS task only — signatures are per-task.
     Uint8List? sigBytes;
     final taskId = (task['id'] as int?) ?? 0;
     try {
       final odoo = context.read<OdooCubit>();
       sigBytes = await odoo.service?.fetchSignatureBytes(taskId);
-
-      // If not found on the active task, search all tasks for this partner
-      if ((sigBytes == null || sigBytes.isEmpty) && _allTasks.isNotEmpty) {
-        final sorted = List.of(_allTasks)
-          ..sort((a, b) => ((b['id'] as int?) ?? 0).compareTo((a['id'] as int?) ?? 0));
-        for (final t in sorted) {
-          final tid = (t['id'] as int?) ?? 0;
-          if (tid == taskId) continue; // already tried
-          sigBytes = await odoo.service?.fetchSignatureBytes(tid);
-          if (sigBytes != null && sigBytes.isNotEmpty) {
-            print('[sendWhatsApp] ✅ signature found on task #$tid (fallback)');
-            break;
-          }
-        }
-      }
     } catch (_) {}
 
     closeSpinner();

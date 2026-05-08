@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/shared_widgets/app_nav_bar.dart';
+import '../../../../core/shared_widgets/app_widgets.dart';
 import '../../../../core/di/odoo_cubit.dart';
+import '../../../../core/shared_widgets/empty_state.dart';
+import '../../../../core/l10n/app_localizations.dart';
+import '../../../auth/logic/language_cubit.dart';
 
 class MaintenanceRequestsScreen extends StatefulWidget {
   /// 0 = Periodic tab, 1 = Emergency tab
@@ -38,14 +43,16 @@ class _MaintenanceRequestsScreenState
   @override
   Widget build(BuildContext context) {
     final odoo = context.watch<OdooCubit>();
+    final l    = AppLocalizations.of(context);
+    context.watch<LanguageCubit>();
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: AppTheme.background, elevation: 0,
         leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios, size: 18),
+            icon: const Icon(Icons.arrow_back_ios_new, size: 18),
             onPressed: () => Navigator.pop(context)),
-        title: Text('Maintenance',
+        title: Text(l.t('maintenance'),
             style: GoogleFonts.inter(
                 fontSize: 18, fontWeight: FontWeight.w700,
                 color: AppTheme.textDark)),
@@ -69,12 +76,10 @@ class _MaintenanceRequestsScreenState
           unselectedLabelStyle:
           GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w500),
           tabs: [
-            // Tab 0 — Periodic tasks
-            Tab(text: 'Periodic (${odoo.periodicTasks.length})'),
-            // Tab 1 — Emergency tasks
+            Tab(text: '${l.t('periodic_tab')} (${odoo.periodicTasks.length})'),
             Tab(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Emergency (${odoo.emergencyTasks.length})',
+                Text('${l.t('emergency_tab')} (${odoo.emergencyTasks.length})',
                     style: GoogleFonts.inter(
                         fontSize: 12, fontWeight: FontWeight.w700)),
                 if (odoo.emergencyTasks.isNotEmpty) ...[
@@ -87,13 +92,11 @@ class _MaintenanceRequestsScreenState
                 ],
               ]),
             ),
-            // Tab 2 — Maintenance Requests from Odoo
             Tab(text: 'Requests (${odoo.maintenanceRequests.length})'),
           ],
         ),
       ),
       body: Column(children: [
-        // Search bar
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
           child: Container(
@@ -109,7 +112,7 @@ class _MaintenanceRequestsScreenState
               Expanded(child: TextField(
                 onChanged: (v) => setState(() => _search = v.toLowerCase()),
                 decoration: InputDecoration(
-                  hintText: 'Search...',
+                  hintText: l.t('search_hint'),
                   hintStyle: GoogleFonts.inter(
                       fontSize: 13, color: AppTheme.textGrey),
                   border: InputBorder.none, isDense: true,
@@ -122,9 +125,9 @@ class _MaintenanceRequestsScreenState
           child: TabBarView(
             controller: _tab,
             children: [
-              _taskList(odoo, odoo.periodicTasks,   isEmergency: false),
-              _taskList(odoo, odoo.emergencyTasks,  isEmergency: true),
-              _requestList(odoo),
+              _taskList(odoo, odoo.periodicTasks,   isEmergency: false, l: l),
+              _taskList(odoo, odoo.emergencyTasks,  isEmergency: true,  l: l),
+              _requestList(odoo, l),
             ],
           ),
         ),
@@ -137,13 +140,17 @@ class _MaintenanceRequestsScreenState
       OdooCubit odoo,
       List<Map<String, dynamic>> tasks, {
         required bool isEmergency,
+        required AppLocalizations l,
       }) {
     if (odoo.tasksState == LoadState.loading) {
-      return const Center(
-          child: CircularProgressIndicator(color: AppTheme.primary));
+      return const LoadingView();
     }
     if (odoo.tasksState == LoadState.error) {
-      return _errorView(odoo.tasksError ?? 'Error', odoo.fetchMyTasks);
+      return ErrorView(
+        message: odoo.tasksError ?? 'Error',
+        retryLabel: l.t('retry'),
+        onRetry: odoo.fetchMyTasks,
+      );
     }
 
     final filtered = _search.isEmpty
@@ -157,26 +164,20 @@ class _MaintenanceRequestsScreenState
     }).toList();
 
     if (filtered.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(
-            isEmergency ? '🎉 No emergency tasks!' : 'No periodic tasks assigned',
-            style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textGrey),
-            textAlign: TextAlign.center,
-          ),
-        ),
+      return EmptyState(
+        message: isEmergency ? l.t('emergency_tab') : l.t('periodic_tab'),
+        icon: isEmergency ? Icons.warning_amber_outlined : Icons.loop_outlined,
       );
     }
 
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       itemCount: filtered.length,
-      itemBuilder: (_, i) => _taskCard(filtered[i], isEmergency),
+      itemBuilder: (_, i) => _taskCard(filtered[i], isEmergency, l),
     );
   }
 
-  Widget _taskCard(Map<String, dynamic> t, bool isEmergency) {
+  Widget _taskCard(Map<String, dynamic> t, bool isEmergency, AppLocalizations l) {
     final stage   = t['stage_id'] is List
         ? (t['stage_id'] as List)[1].toString() : '—';
     final project = t['project_id'] is List
@@ -206,7 +207,7 @@ class _MaintenanceRequestsScreenState
                     color: AppTheme.textDark)),
           ),
           const SizedBox(width: 8),
-          _priorityBadge(isEmergency),
+          _priorityBadge(isEmergency, l),
         ]),
         const SizedBox(height: 8),
         if (project.isNotEmpty)
@@ -228,13 +229,16 @@ class _MaintenanceRequestsScreenState
   }
 
   // ── Tab 2: maintenance.request list ──────────────────────────────────────
-  Widget _requestList(OdooCubit odoo) {
+  Widget _requestList(OdooCubit odoo, AppLocalizations l) {
     if (odoo.requestsState == LoadState.loading) {
-      return const Center(
-          child: CircularProgressIndicator(color: AppTheme.primary));
+      return const LoadingView();
     }
     if (odoo.requestsState == LoadState.error) {
-      return _errorView(odoo.requestsError ?? 'Error', odoo.fetchRequests);
+      return ErrorView(
+        message: odoo.requestsError ?? 'Error',
+        retryLabel: l.t('retry'),
+        onRetry: odoo.fetchRequests,
+      );
     }
 
     final requests = _search.isEmpty
@@ -248,10 +252,9 @@ class _MaintenanceRequestsScreenState
     }).toList();
 
     if (requests.isEmpty) {
-      return Center(
-        child: Text('No maintenance requests found',
-            style: GoogleFonts.inter(
-                fontSize: 14, color: AppTheme.textGrey)),
+      return EmptyState(
+        message: l.t('maintenance'),
+        icon: Icons.build_outlined,
       );
     }
 
@@ -334,7 +337,7 @@ class _MaintenanceRequestsScreenState
   }
 
   // ── Shared helpers ────────────────────────────────────────────────────────
-  Widget _priorityBadge(bool isEmergency) => Container(
+  Widget _priorityBadge(bool isEmergency, AppLocalizations l) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
     decoration: BoxDecoration(
       color: isEmergency
@@ -342,7 +345,7 @@ class _MaintenanceRequestsScreenState
           : AppTheme.primary.withOpacity(0.12),
       borderRadius: BorderRadius.circular(8),
     ),
-    child: Text(isEmergency ? '🚨 URGENT' : 'PERIODIC',
+    child: Text(isEmergency ? l.t('urgent_badge') : l.t('periodic_badge'),
         style: GoogleFonts.inter(
             fontSize: 10, fontWeight: FontWeight.w700,
             color: isEmergency ? Colors.white : AppTheme.primary)),
@@ -382,29 +385,5 @@ class _MaintenanceRequestsScreenState
             overflow: TextOverflow.ellipsis),
       ),
     ]),
-  );
-
-  Widget _errorView(String msg, VoidCallback retry) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.error_outline, color: AppTheme.error, size: 40),
-        const SizedBox(height: 12),
-        Text(msg,
-            style: GoogleFonts.inter(
-                color: AppTheme.error, fontSize: 13),
-            textAlign: TextAlign.center),
-        const SizedBox(height: 12),
-        ElevatedButton(
-          onPressed: retry,
-          style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primary),
-          child: Text('Retry',
-              style: GoogleFonts.inter(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700)),
-        ),
-      ]),
-    ),
   );
 }

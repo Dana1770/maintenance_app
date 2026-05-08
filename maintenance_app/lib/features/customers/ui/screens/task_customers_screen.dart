@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/shared_widgets/app_nav_bar.dart';
+import '../../../../core/shared_widgets/app_widgets.dart';
 import '../../../../core/di/odoo_cubit.dart';
+import '../../../../core/shared_widgets/empty_state.dart';
+import '../../../../core/l10n/app_localizations.dart';
+import '../../../auth/logic/language_cubit.dart';
 import './customer_detail_screen.dart';
 import './periodic_customers_screen.dart';
 import './emergency_customers_screen.dart';
@@ -12,16 +17,15 @@ import '../../../maintenance/ui/screens/maintenance_screen.dart';
 
 class TaskCustomersScreen extends StatefulWidget {
   final String title;
-  // "periodic" | "emergency" | "survey" | "spare_parts"
-  final String filterType;
-  final List<Map<String, dynamic>> tasks;
+  // "periodic" | "emergency"
+  final String initialFilter;
 
   const TaskCustomersScreen({
     super.key,
     required this.title,
-    required this.filterType,
-    required this.tasks,
-  });
+    String? filterType,          // legacy param kept for compat
+    List<Map<String, dynamic>>? tasks, // ignored — fetched internally now
+  }) : initialFilter = filterType ?? 'periodic';
 
   @override
   State<TaskCustomersScreen> createState() => _TaskCustomersScreenState();
@@ -29,10 +33,12 @@ class TaskCustomersScreen extends StatefulWidget {
 
 class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
   String _search = '';
+  late String _filterType;
 
   @override
   void initState() {
     super.initState();
+    _filterType = widget.initialFilter;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final odoo = context.read<OdooCubit>();
       if (odoo.tasksState == LoadState.idle) await odoo.fetchMyTasks();
@@ -42,14 +48,18 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
         await odoo.fetchCustomers();
       }
     });
-
   }
 
-
+  // ── Tasks based on current filter ────────────────────────────────────────
+  List<Map<String, dynamic>> _currentTasks(OdooCubit odoo) {
+    return _filterType == 'emergency'
+        ? odoo.emergencyTasks
+        : odoo.periodicTasks;
+  }
 
   // ── Unique customers derived from the filtered task list ─────────────────
   List<Map<String, dynamic>> _buildCustomers(OdooCubit odoo) {
-    final tasks = widget.tasks.toList();
+    final tasks = _currentTasks(odoo);
     final Map<int, Map<String, dynamic>> seen = {};
 
     for (final task in tasks) {
@@ -67,15 +77,13 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
 
     var list = seen.values.toList();
 
-    // Search: customer name / address OR task name for this customer
     if (_search.isNotEmpty) {
       final q = _search.toLowerCase();
       list = list.where((c) {
         final nameMatch = c['name'].toString().toLowerCase().contains(q);
         final cityMatch = (c['city'] ?? '').toString().toLowerCase().contains(q);
         final streetMatch = (c['street'] ?? '').toString().toLowerCase().contains(q);
-        // task name match for this customer
-        final taskMatch = _tasksForPartner(c['id'] as int).any(
+        final taskMatch = _tasksForPartner(odoo, c['id'] as int).any(
                 (t) => (t['name'] ?? '').toString().toLowerCase().contains(q));
         return nameMatch || cityMatch || streetMatch || taskMatch;
       }).toList();
@@ -85,38 +93,30 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
   }
 
   // ── Tasks for a specific partner ─────────────────────────────────────────
-  List<Map<String, dynamic>> _tasksForPartner(int partnerId) =>
-      widget.tasks.where((t) {
+  List<Map<String, dynamic>> _tasksForPartner(OdooCubit odoo, int partnerId) =>
+      _currentTasks(odoo).where((t) {
         final p = t['partner_id'];
         if (p == null || p == false) return false;
         return (p as List)[0] == partnerId;
       }).toList();
 
-  // ── Colours ──────────────────────────────────────────────────────────────
   Color _badgeColor() {
-    switch (widget.filterType) {
-      case 'emergency':   return const Color(0xFFFF5722);
-    // case 'spare_parts': return const Color(0xFF3F51B5); // SPARE PARTS — commented out
-    // case 'survey':      return AppTheme.success;               // SURVEY — commented out
-      default:            return AppTheme.primary;
-    }
+    return _filterType == 'emergency'
+        ? const Color(0xFFFF5722)
+        : AppTheme.primary;
   }
 
   String _badgeLabel() {
-    switch (widget.filterType) {
-      case 'emergency':   return 'EMERGENCY';
-    // case 'spare_parts': return 'SPARE PARTS'; // SPARE PARTS — commented out
-    // case 'survey':      return 'SURVEY';      // SURVEY — commented out
-      default:            return 'PERIODIC';
-    }
+    final l = AppLocalizations.of(context);
+    return _filterType == 'emergency' ? l.t('emergency_tab') : l.t('periodic_tab');
   }
-
-
 
   // ── Build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     final odoo      = context.watch<OdooCubit>();
+    final l         = AppLocalizations.of(context);
+    context.watch<LanguageCubit>();
     final customers = _buildCustomers(odoo);
     final isLoading = odoo.tasksState     == LoadState.loading ||
         odoo.customersState == LoadState.loading;
@@ -124,21 +124,12 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
     final badgeColor = _badgeColor();
     final badgeLabel = _badgeLabel();
 
-
     return Scaffold(
       backgroundColor: AppTheme.background,
-      appBar: AppBar(
+      appBar: AppNavBar(
+        title: l.t('views'),
         backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 18, color: AppTheme.textDark),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(widget.title,
-            style: GoogleFonts.inter(
-                fontSize: 18, fontWeight: FontWeight.w700,
-                color: AppTheme.textDark)),
-        centerTitle: true,
+        showBack: false,
       ),
       body: Column(
         children: [
@@ -166,7 +157,7 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
                           style: GoogleFonts.inter(
                               fontSize: 14, color: AppTheme.textDark),
                           decoration: InputDecoration(
-                            hintText: 'Search clients…',
+                            hintText: l.t('search_clients'),
                             hintStyle: GoogleFonts.inter(
                                 fontSize: 13, color: AppTheme.textGrey),
                             border: InputBorder.none,
@@ -192,20 +183,10 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
                 // Filter selection button (popup menu)
                 PopupMenuButton<String>(
                   onSelected: (value) {
-                    switch (value) {
-                      case 'periodic':
-                        _navigateTo(context, const PeriodicCustomersScreen());
-                        break;
-                      case 'emergency':
-                        _navigateTo(context, const EmergencyCustomersScreen());
-                        break;
-                    // case 'survey': // SURVEY — commented out
-                    //   _navigateTo(context, const SatisfactionScreen());
-                    //   break;
-                    // case 'spare_parts': // SPARE PARTS — commented out
-                    //   _navigateTo(context, const SparePartsTasksScreen());
-                    //   break;
-                    }
+                    setState(() {
+                      _filterType = value;
+                      _search = '';
+                    });
                   },
                   offset: const Offset(0, 52),
                   shape: RoundedRectangleBorder(
@@ -250,7 +231,7 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Row(children: [
               Text(
-                '${customers.length} customer${customers.length == 1 ? '' : 's'}',
+                '${customers.length} ${l.t('customers')}',
                 style: GoogleFonts.inter(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -280,7 +261,7 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
               const SizedBox(height: 10),
               itemBuilder: (_, i) {
                 final c      = customers[i];
-                final cTasks = _tasksForPartner(c['id'] as int);
+                final cTasks = _tasksForPartner(odoo, c['id'] as int);
                 final city   = (c['city'] == null || c['city'] == false) ? '' : c['city'].toString();
                 final street = (c['street'] == null || c['street'] == false) ? '' : c['street'].toString();
                 final addr   = [street, city]
@@ -305,7 +286,7 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
                   tasks         : cTasks,
                   badgeLabel    : badgeLabel,
                   badgeColor    : badgeColor,
-                  filterType    : widget.filterType,
+                  filterType    : _filterType,
                   matchingTasks : matchingTasks,
                   searchQuery   : _search,
                   onTap: () => Navigator.push(
@@ -314,7 +295,7 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
                       builder: (_) => CustomerDetailScreen(
                         customer  : c,
                         tasks     : cTasks,
-                        filterType: widget.filterType,
+                        filterType: _filterType,
                       ),
                     ),
                   ),
@@ -327,57 +308,44 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
     );
   }
 
-  Widget _emptyState(OdooCubit odoo) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.people_outline,
-              size: 60, color: Colors.grey.shade300),
-          const SizedBox(height: 16),
-          Text(
-            _search.isNotEmpty
-                ? 'No customers match your filter.'
-                : odoo.tasksError != null
-                ? 'Error: ${odoo.tasksError}'
-                : widget.tasks.isEmpty
-                ? 'No tasks assigned to you yet.'
-                : 'No customers found.',
-            style: GoogleFonts.inter(
-                color: AppTheme.textGrey, fontSize: 14, height: 1.5),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: () {
-              odoo.fetchMyTasks();
-              odoo.fetchCustomers();
-            },
-            style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primary,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10))),
-            icon: const Icon(Icons.refresh,
-                color: Colors.white, size: 16),
-            label: Text('Refresh',
-                style: GoogleFonts.inter(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600)),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  void _navigateTo(BuildContext ctx, Widget screen) =>
-      Navigator.pushReplacement(
-          ctx, MaterialPageRoute(builder: (_) => screen));
+  Widget _emptyState(OdooCubit odoo) {
+    final l = AppLocalizations.of(context);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        EmptyState(
+          message: _search.isNotEmpty
+              ? l.t('no_parts_found')
+              : odoo.tasksError != null
+              ? '${l.t('retry')}: ${odoo.tasksError}'
+              : _currentTasks(odoo).isEmpty
+              ? l.t('all_tasks')
+              : l.t('views'),
+          icon: Icons.people_outline,
+        ),
+        ElevatedButton.icon(
+          onPressed: () {
+            odoo.fetchMyTasks();
+            odoo.fetchCustomers();
+          },
+          style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primary,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10))),
+          icon: const Icon(Icons.refresh, color: Colors.white, size: 16),
+          label: Text(l.t('refresh'),
+              style: GoogleFonts.inter(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600)),
+        ),
+      ],
+    );
+  }
 
   PopupMenuItem<String> _filterMenuItem(
       String value, String label, Color color, IconData icon) {
-    final isActive = widget.filterType == value;
+    final isActive = _filterType == value;
     return PopupMenuItem<String>(
       value: value,
       enabled: !isActive,

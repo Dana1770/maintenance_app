@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/shared_widgets/app_nav_bar.dart';
+import '../../../../core/shared_widgets/app_widgets.dart';
 import '../../../../core/di/odoo_cubit.dart';
+import '../../../../core/shared_widgets/empty_state.dart';
+import '../../../../core/l10n/app_localizations.dart';
+import '../../../auth/logic/language_cubit.dart';
 import './maintenance_screen.dart';
 
 class AllTasksScreen extends StatelessWidget {
@@ -34,15 +39,17 @@ class AllTasksScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cName = customer['name']?.toString() ?? '';
+    final l = AppLocalizations.of(context);
+    context.watch<LanguageCubit>();
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: Colors.white, elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 18, color: AppTheme.textDark),
+          icon: const Icon(Icons.arrow_back_ios_new, size: 18, color: AppTheme.textDark),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(title,
+        title: Text(title.isNotEmpty ? title : l.t('all_tasks'),
             style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
         centerTitle: true,
       ),
@@ -55,13 +62,15 @@ class AllTasksScreen extends StatelessWidget {
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-          child: Text('${tasks.length} tasks',
+          child: Text('${tasks.length} ${l.t('tasks_count')}',
               style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textGrey)),
         ),
         Expanded(
           child: tasks.isEmpty
-              ? Center(child: Text('No tasks found.',
-                  style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textGrey)))
+              ? EmptyState(
+                  message: l.t('all_tasks'),
+                  icon: Icons.assignment_outlined,
+                )
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                   itemCount: tasks.length,
@@ -149,20 +158,20 @@ class AllTasksScreen extends StatelessWidget {
                                 const Icon(Icons.location_off, color: Colors.red, size: 22),
                                 const SizedBox(width: 8),
                                 Expanded(
-                                  child: Text('No Customer Location',
+                                  child: Text(l.t('no_location_title'),
                                       style: GoogleFonts.inter(
                                           fontSize: 16, fontWeight: FontWeight.w700,
                                           color: AppTheme.textDark)),
                                 ),
                               ]),
                               content: Text(
-                                'This customer does not have a location set.\n\nPlease add the Google Maps link in the customer profile before opening this task.',
+                                l.t('no_location_body'),
                                 style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey, height: 1.5),
                               ),
                               actions: [
                                 TextButton(
                                   onPressed: () => Navigator.pop(ctx),
-                                  child: Text('OK',
+                                  child: Text(l.t('ok'),
                                       style: GoogleFonts.inter(
                                           fontWeight: FontWeight.w600,
                                           color: AppTheme.primary)),

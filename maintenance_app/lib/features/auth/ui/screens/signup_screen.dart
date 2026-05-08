@@ -110,7 +110,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   decoration: BoxDecoration(
                       color: Colors.white, borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: Colors.grey.shade200)),
-                  child: const Icon(Icons.arrow_back_ios, size: 16, color: AppTheme.textDark),
+                  child: const Icon(Icons.arrow_back_ios_new, size: 16, color: AppTheme.textDark),
                 ),
               ),
               const SizedBox(height: 24),

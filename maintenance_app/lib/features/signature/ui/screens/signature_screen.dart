@@ -4,7 +4,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/l10n/app_localizations.dart';
+import '../../../auth/logic/language_cubit.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SignatureScreen
@@ -13,11 +16,13 @@ import '../../../../core/theme/app_theme.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 class SignatureScreen extends StatefulWidget {
+  final int    taskId;
   final String customerName;
   final String taskName;
 
   const SignatureScreen({
     super.key,
+    required this.taskId,
     required this.customerName,
     required this.taskName,
   });
@@ -62,9 +67,10 @@ class _SignatureScreenState extends State<SignatureScreen> {
   }
 
   Future<void> _done() async {
+    final l = AppLocalizations.of(context);
     if (!_hasSignature) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Please sign before tapping Done.',
+        content: Text(l.t('sign_before_done'),
             style: GoogleFonts.inter(fontSize: 13)),
         backgroundColor: Colors.orange.shade700,
         behavior: SnackBarBehavior.floating,
@@ -76,7 +82,6 @@ class _SignatureScreenState extends State<SignatureScreen> {
     setState(() => _isSaving = true);
 
     try {
-      // Capture the RepaintBoundary as a PNG image
       final boundary = _canvasKey.currentContext!.findRenderObject()
           as RenderRepaintBoundary;
       final image = await boundary.toImage(pixelRatio: 2.0);
@@ -85,11 +90,11 @@ class _SignatureScreenState extends State<SignatureScreen> {
 
       if (mounted) Navigator.pop(context, pngBytes);
     } catch (e) {
-      debugPrint('[SignatureScreen] capture error: $e');
       setState(() => _isSaving = false);
       if (mounted) {
+        final l2 = AppLocalizations.of(context);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed to capture signature. Try again.',
+          content: Text(l2.t('signature_failed'),
               style: GoogleFonts.inter(fontSize: 13)),
           backgroundColor: Colors.red.shade700,
           behavior: SnackBarBehavior.floating,
@@ -101,6 +106,8 @@ class _SignatureScreenState extends State<SignatureScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    context.watch<LanguageCubit>();
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -110,7 +117,7 @@ class _SignatureScreenState extends State<SignatureScreen> {
           icon: const Icon(Icons.close, color: AppTheme.textDark),
           onPressed: () => Navigator.pop(context, null),
         ),
-        title: Text('Customer Signature',
+        title: Text(l.t('customer_signature'),
             style: GoogleFonts.inter(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
@@ -122,7 +129,7 @@ class _SignatureScreenState extends State<SignatureScreen> {
             icon: Icon(Icons.refresh,
                 color: _hasSignature ? Colors.red.shade400 : Colors.grey.shade300,
                 size: 18),
-            label: Text('Clear',
+            label: Text(l.t('clear'),
                 style: GoogleFonts.inter(
                     color: _hasSignature ? Colors.red.shade400 : Colors.grey.shade300,
                     fontWeight: FontWeight.w600)),
@@ -132,7 +139,6 @@ class _SignatureScreenState extends State<SignatureScreen> {
       ),
       body: Column(
         children: [
-          // ── Header info ────────────────────────────────────────────────
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -140,13 +146,27 @@ class _SignatureScreenState extends State<SignatureScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Customer: ${widget.customerName}',
+                Row(children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                        color: AppTheme.primary.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(6)),
+                    child: Text('${l.t('task_label')} #${widget.taskId}',
+                        style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primary)),
+                  ),
+                ]),
+                const SizedBox(height: 6),
+                Text('${l.t('customer_label')}: ${widget.customerName}',
                     style: GoogleFonts.inter(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: AppTheme.textDark)),
                 const SizedBox(height: 2),
-                Text('Task: ${widget.taskName}',
+                Text('${l.t('task_label')}: ${widget.taskName}',
                     style: GoogleFonts.inter(
                         fontSize: 12, color: AppTheme.textGrey),
                     overflow: TextOverflow.ellipsis),
@@ -154,13 +174,11 @@ class _SignatureScreenState extends State<SignatureScreen> {
             ),
           ),
 
-          // ── Signature canvas ───────────────────────────────────────────
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: Stack(
                 children: [
-                  // White canvas with border
                   Container(
                     decoration: BoxDecoration(
                       color: Colors.white,
@@ -196,7 +214,6 @@ class _SignatureScreenState extends State<SignatureScreen> {
                     ),
                   ),
 
-                  // Placeholder hint when canvas is empty
                   if (!_hasSignature)
                     IgnorePointer(
                       child: Center(
@@ -207,7 +224,7 @@ class _SignatureScreenState extends State<SignatureScreen> {
                                 size: 48,
                                 color: Colors.grey.shade300),
                             const SizedBox(height: 12),
-                            Text('Sign here',
+                            Text(l.t('sign_here'),
                                 style: GoogleFonts.inter(
                                     fontSize: 16,
                                     color: Colors.grey.shade400,
@@ -217,15 +234,13 @@ class _SignatureScreenState extends State<SignatureScreen> {
                       ),
                     ),
 
-                  // Baseline at bottom of canvas
                   Positioned(
                     left: 24, right: 24, bottom: 40,
-                    child: Container(
-                        height: 1, color: Colors.grey.shade300),
+                    child: Container(height: 1, color: Colors.grey.shade300),
                   ),
                   Positioned(
                     left: 24, bottom: 24,
-                    child: Text('Sign above the line',
+                    child: Text(l.t('sign_above_line'),
                         style: GoogleFonts.inter(
                             fontSize: 10,
                             color: Colors.grey.shade400)),
@@ -235,7 +250,6 @@ class _SignatureScreenState extends State<SignatureScreen> {
             ),
           ),
 
-          // ── Done button ────────────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
             child: SizedBox(
@@ -252,21 +266,16 @@ class _SignatureScreenState extends State<SignatureScreen> {
                         borderRadius: BorderRadius.circular(16))),
                 icon: _isSaving
                     ? const SizedBox(
-                        width: 20,
-                        height: 20,
+                        width: 20, height: 20,
                         child: CircularProgressIndicator(
                             color: Colors.white, strokeWidth: 2.5))
                     : Icon(Icons.check_circle_outline,
-                        color: _hasSignature
-                            ? Colors.white
-                            : Colors.grey.shade500,
+                        color: _hasSignature ? Colors.white : Colors.grey.shade500,
                         size: 22),
                 label: Text(
-                    _isSaving ? 'Saving…' : 'Done – Save Signature',
+                    _isSaving ? '${l.t('save')}…' : '${l.t('done')} – ${l.t('customer_signature')}',
                     style: GoogleFonts.inter(
-                        color: _hasSignature
-                            ? Colors.white
-                            : Colors.grey.shade600,
+                        color: _hasSignature ? Colors.white : Colors.grey.shade600,
                         fontWeight: FontWeight.w800,
                         fontSize: 15)),
               ),

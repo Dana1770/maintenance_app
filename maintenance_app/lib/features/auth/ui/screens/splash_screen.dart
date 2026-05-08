@@ -7,6 +7,16 @@ import '../../../../core/di/odoo_cubit.dart';
 import './login_screen.dart';
 import '../../../dashboard/ui/screens/dashboard_screen.dart';
 
+// ── Shared decorative circle ──────────────────────────────────────────────────
+Widget _decorCircle(double size, double opacity) => Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppTheme.primary.withOpacity(opacity),
+      ),
+    );
+
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
   @override
@@ -90,25 +100,15 @@ class _SplashScreenState extends State<SplashScreen>
         ),
         child: Stack(
           children: [
-            // Decorative circles
-            Positioned(top: -80, right: -80,
-                child: Container(width: 260, height: 260,
-                    decoration: BoxDecoration(shape: BoxShape.circle,
-                        color: AppTheme.primary.withOpacity(0.08)))),
-            Positioned(bottom: -100, left: -60,
-                child: Container(width: 320, height: 320,
-                    decoration: BoxDecoration(shape: BoxShape.circle,
-                        color: AppTheme.primary.withOpacity(0.06)))),
-            Positioned(top: 120, left: -40,
-                child: Container(width: 180, height: 180,
-                    decoration: BoxDecoration(shape: BoxShape.circle,
-                        color: AppTheme.primary.withOpacity(0.04)))),
+            Positioned(top: -80,    right: -80, child: _decorCircle(260, 0.08)),
+            Positioned(bottom: -100, left: -60, child: _decorCircle(320, 0.06)),
+            Positioned(top: 120,    left: -40,  child: _decorCircle(180, 0.04)),
 
             Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Logo
+                  // ── Logo image ────────────────────────────────────────
                   ScaleTransition(
                     scale: _logoScale,
                     child: FadeTransition(
@@ -128,14 +128,20 @@ class _SplashScreenState extends State<SplashScreen>
                           ),
                           child: child,
                         ),
-                        child: const Icon(Icons.build_circle_outlined,
-                            size: 64, color: Colors.white),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(36),
+                          child: Image.asset(
+                            'assets/app_icon.png',
+                            width: 120, height: 120,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(height: 36),
 
-                  // Text
+                  // ── Text ──────────────────────────────────────────────
                   SlideTransition(
                     position: _textSlide,
                     child: FadeTransition(
@@ -159,17 +165,14 @@ class _SplashScreenState extends State<SplashScreen>
                   ),
                   const SizedBox(height: 72),
 
-                  // Dots loader
-                  FadeTransition(
-                    opacity: _textFade,
-                    child: _DotsLoader(),
-                  ),
+                  FadeTransition(opacity: _textFade, child: _DotsLoader()),
                 ],
               ),
             ),
 
-            // Version tag
-            Positioned(bottom: 36, left: 0, right: 0,
+            // ── Version ───────────────────────────────────────────────
+            Positioned(
+              bottom: 36, left: 0, right: 0,
               child: FadeTransition(
                 opacity: _textFade,
                 child: Center(
@@ -188,20 +191,25 @@ class _SplashScreenState extends State<SplashScreen>
   }
 }
 
+// ── Dots loader ───────────────────────────────────────────────────────────────
 class _DotsLoader extends StatefulWidget {
   @override
   State<_DotsLoader> createState() => _DotsLoaderState();
 }
+
 class _DotsLoaderState extends State<_DotsLoader>
     with SingleTickerProviderStateMixin {
   late AnimationController _ctrl;
+
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
   }
+
   @override
   void dispose() { _ctrl.dispose(); super.dispose(); }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -209,8 +217,7 @@ class _DotsLoaderState extends State<_DotsLoader>
       builder: (_, __) => Row(
         mainAxisSize: MainAxisSize.min,
         children: List.generate(3, (i) {
-          final delay = i / 3;
-          final t = ((_ctrl.value - delay) % 1.0).clamp(0.0, 1.0);
+          final t = ((_ctrl.value - i / 3) % 1.0).clamp(0.0, 1.0);
           final scale = 0.5 + 0.5 * (1 - (t - 0.5).abs() * 2).clamp(0.0, 1.0);
           return Container(
             margin: const EdgeInsets.symmetric(horizontal: 5),

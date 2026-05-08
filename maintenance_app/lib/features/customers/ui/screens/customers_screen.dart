@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/shared_widgets/app_nav_bar.dart';
+import '../../../../core/shared_widgets/app_widgets.dart';
 import '../../../../core/di/odoo_cubit.dart';
 import '../../../../core/shared_widgets/error_banner.dart';
+import '../../../../core/shared_widgets/empty_state.dart';
+import '../../../../core/l10n/app_localizations.dart';
+import '../../../auth/logic/language_cubit.dart';
 import './customer_detail_screen.dart';
 import '../../../../core/shared_widgets/odoo_loader.dart';
 // import 'satisfaction_screen.dart'; // SURVEY — commented out
@@ -66,21 +71,16 @@ class _CustomersScreenState extends State<CustomersScreen> {
   @override
   Widget build(BuildContext context) {
     final odoo = context.watch<OdooCubit>();
+    final l    = AppLocalizations.of(context);
+    context.watch<LanguageCubit>();
     final list = _buildList(odoo);
 
     return Scaffold(
       backgroundColor: AppTheme.background,
-      appBar: AppBar(
+      appBar: AppNavBar(
+        title: l.t('views'),
         backgroundColor: AppTheme.background,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, size: 18, color: AppTheme.textDark),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text('Views',
-            style: GoogleFonts.inter(
-                fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-        centerTitle: true,
+        showBack: false,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh, color: AppTheme.primary),
@@ -118,7 +118,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                         onChanged: (v) => setState(() => _search = v.toLowerCase()),
                         style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textDark),
                         decoration: InputDecoration(
-                          hintText: 'Search clients…',
+                          hintText: l.t('search_clients'),
                           hintStyle: GoogleFonts.inter(fontSize: 13, color: AppTheme.textGrey),
                           border: InputBorder.none,
                           isDense: true,
@@ -357,37 +357,30 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 
   Widget _emptyState(OdooCubit odoo) {
-    final label = _chipLabel[_priority] ?? 'selected';
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.people_outline, size: 64, color: Colors.grey.shade300),
-          const SizedBox(height: 16),
-          Text(
-            _search.isNotEmpty
-                ? 'No results for "$_search"'
-                : 'No customers match your filter.',
-            style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textGrey),
-            textAlign: TextAlign.center,
-          ),
-          if (_priority != 'all') ...[
-            const SizedBox(height: 6),
-            Text('No $label tasks found.',
-                style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textGrey)),
-          ],
-          const SizedBox(height: 20),
-          ElevatedButton.icon(
-            onPressed: () {
-              odoo.fetchCustomers();
-              odoo.fetchMyTasks();
-            },
-            icon: const Icon(Icons.refresh, size: 18),
-            label: Text('Refresh',
-                style: GoogleFonts.inter(
-                    fontSize: 14, fontWeight: FontWeight.w600)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primary,
+    final l = AppLocalizations.of(context);
+    final label = _chipLabel[_priority] ?? '';
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        EmptyState(
+          message: _search.isNotEmpty
+              ? '${l.t('no_parts_found')} "$_search"'
+              : _priority != 'all'
+                  ? '${l.t('no_parts_found')} "$label"'
+                  : l.t('views'),
+          icon: Icons.people_outline,
+        ),
+        ElevatedButton.icon(
+          onPressed: () {
+            odoo.fetchCustomers();
+            odoo.fetchMyTasks();
+          },
+          icon: const Icon(Icons.refresh, size: 18),
+          label: Text(l.t('refresh'),
+              style: GoogleFonts.inter(
+                  fontSize: 14, fontWeight: FontWeight.w600)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.primary,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12)),
@@ -396,7 +389,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
             ),
           ),
         ],
-      ),
+      
     );
   }
 
