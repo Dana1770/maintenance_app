@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="0">
+    <record id="action_link_all_projects_to_stages" model="ir.actions.server">
+        <field name="name">Link all projects to protected stages</field>
+        <field name="model_id" ref="project.model_project_project"/>
+        <field name="state">code</field>
+        <field name="code">
+stages = env['project.task.type'].sudo().search([('is_protected', '=', True)])
+all_projects = env['project.project'].sudo().search([])
+if stages and all_projects:
+    stages.sudo().with_context(_bypass_stage_protection=True).write({
+        'project_ids': [(4, p.id) for p in all_projects]
+    })
+        </field>
+    </record>
+</odoo>

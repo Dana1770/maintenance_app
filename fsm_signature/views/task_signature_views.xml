@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="project_task_form_signature" model="ir.ui.view">
+        <field name="name">project.task.signature.inherit</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="project.view_task_form2"/>
+        <field name="arch" type="xml">
+
+            <page name="extra_info" position="after">
+                <page name="signature_page" string="Customer Signature">
+
+                    <field name="x_customer_signed" invisible="1"/>
+
+                    <group invisible="not x_customer_signed">
+                        <group string="Signature Info">
+                            <field name="x_customer_signed"
+                                   string="Signed"
+                                   widget="boolean_toggle"
+                                   readonly="1"/>
+                            <field name="x_customer_signature_date"
+                                   string="Signed On"
+                                   readonly="1"/>
+                        </group>
+                        <group string="Signature Image">
+                            <field name="x_customer_signature"
+                                   string=""
+                                   widget="image"
+                                   options="{'size': [400, 200]}"
+                                   nolabel="1"
+                                   readonly="1"/>
+                        </group>
+                    </group>
+
+                    <div invisible="x_customer_signed"
+                         class="o_form_empty_list text-center p-5">
+                        <i class="fa fa-pencil-square-o fa-3x text-muted mb-3"/>
+                        <p class="text-muted">
+                            No customer signature yet.<br/>
+                            The technician will capture it via the mobile app.
+                        </p>
+                    </div>
+
+                </page>
+            </page>
+
+        </field>
+    </record>
+
+</odoo>

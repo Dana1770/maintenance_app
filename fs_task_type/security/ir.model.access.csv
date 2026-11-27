@@ -1,0 +1,9 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_fs_task_type_user,fs.task.type user,model_fs_task_type,base.group_user,1,0,0,0
+access_fs_task_type_manager,fs.task.type manager,model_fs_task_type,industry_fsm.group_fsm_manager,1,1,1,1
+access_fs_task_type_portal,fs.task.type portal,model_fs_task_type,base.group_portal,1,0,0,0
+access_maintenance_equipment_portal,maintenance.equipment.portal,maintenance.model_maintenance_equipment,base.group_portal,1,0,0,0
+access_maintenance_request_portal,maintenance.request.portal,maintenance.model_maintenance_request,base.group_portal,1,0,0,0
+access_account_analytic_line_portal,account.analytic.line.portal,account.model_account_analytic_line,base.group_portal,1,1,1,1
+access_timer_timer_portal,timer.timer.portal,timer.model_timer_timer,base.group_portal,1,1,1,1
+access_project_task_portal,project.task.portal,project.model_project_task,base.group_portal,1,1,0,0

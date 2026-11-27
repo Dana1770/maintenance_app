@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+
+     <record id="project_task_view_form_fs_task_type" model="ir.ui.view">
+        <field name="name">project.task.form.fs.task.type</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="industry_fsm_report.view_task_form2_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='worksheet_template_id']" position="before">
+                <field name="fs_task_type_id" string="Task Type"/>
+            </xpath>
+        </field>
+    </record>
+    
+    <record id="portal_analytic_line_rule" model="ir.rule">
+        <field name="name">Portal: Own Analytic Lines</field>
+        <field name="model_id" ref="account.model_account_analytic_line"/>
+        <field name="groups" eval="[(4, ref('base.group_portal'))]"/>
+        <field name="domain_force">[
+            ('employee_id.user_id', '=', user.id)
+            ]
+        </field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="view_partner_form_inherit_fsm_restriction" model="ir.ui.view">
+        <field name="name">res.partner.form.inherit.fsm.restriction</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <div name="geo_localize_button" position="after">
+                <div style="margin-top: 12px;">
+                    <div style="margin-bottom: 6px;">
+                        <strong>Restriction area:</strong>
+                        <field name="restriction_m"/>
+                    </div>
+                </div>
+            </div>
+        </field>
+    </record>
+
+    <record id="view_task_timesheet_seconds_widget" model="ir.ui.view">
+        <field name="name">project.task.form.timesheet.seconds.widget</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="hr_timesheet.view_task_form2_inherited"/>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='timesheet_ids']//list//field[@name='unit_amount']" position="replace">
+                <field name="unit_amount"
+                       string="Duration"
+                       widget="timesheet_seconds"
+                       readonly="readonly_timesheet"
+                       sum="Total Time"/>
+            </xpath>
+            <xpath expr="//field[@name='timesheet_ids']//form//field[@name='unit_amount']" position="replace">
+                <field name="unit_amount"
+                       string="Duration"
+                       widget="timesheet_seconds"
+                       readonly="readonly_timesheet"/>
+            </xpath>
+            <xpath expr="//field[@name='timesheet_ids']//list//field[@name='employee_id']" position="replace">
+                <field name="fs_timesheet_user_id" string="Employee"/>
+            </xpath>
+            <xpath expr="//field[@name='timesheet_ids']//form//field[@name='employee_id']" position="replace">
+                <field name="fs_timesheet_user_id" string="Employee"/>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

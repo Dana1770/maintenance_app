@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="fs_task_type_view_list" model="ir.ui.view">
+        <field name="name">fs.task.type.list</field>
+        <field name="model">fs.task.type</field>
+        <field name="arch" type="xml">
+            <list string="Task Types">
+                <field name="name"/>
+                <field name="worksheet_template_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="fs_task_type_view_form" model="ir.ui.view">
+        <field name="name">fs.task.type.form</field>
+        <field name="model">fs.task.type</field>
+        <field name="arch" type="xml">
+            <form string="Task Type">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="worksheet_template_id"/>
+                        </group>
+
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="fs_task_type_action" model="ir.actions.act_window">
+        <field name="name">Task Types</field>
+        <field name="res_model">fs.task.type</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem
+            id="menu_fs_task_type"
+            name="Task Types"
+            parent="industry_fsm.fsm_menu_settings"
+            action="fs_task_type_action"
+            sequence="20"/>
+
+</odoo>
