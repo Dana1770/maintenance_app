@@ -38,7 +38,9 @@ class _MaintenanceGuideScreenState extends State<MaintenanceGuideScreen> {
                 color: AppTheme.textDark)),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: SafeArea(
+          top: false,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -341,7 +343,8 @@ class _MaintenanceGuideScreenState extends State<MaintenanceGuideScreen> {
           ],
         ),
       ),
-    );
+    ),
+      );
   }
 
   Widget _buildFullWidthTask(String label, bool checked) {

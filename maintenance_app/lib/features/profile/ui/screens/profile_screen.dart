@@ -8,8 +8,8 @@ import '../../../auth/logic/language_cubit.dart';
 import '../../../auth/logic/session_cubit.dart';
 import '../../../../core/di/odoo_cubit.dart';
 import '../../../../core/l10n/app_localizations.dart';
+import 'package:url_launcher/url_launcher.dart';
 import './about_screen.dart';
-import './terms_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -129,7 +129,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: SafeArea(
+          top: false,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -241,8 +243,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: 10),
             _settingsCard(
-              onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const TermsScreen())),
+              onTap: () {
+                final isAr = lang.locale.languageCode == 'ar';
+                final url = isAr
+                    ? 'https://www.prosys-sa.com/ar/terms-conditions'
+                    : 'https://www.prosys-sa.com/en/terms-conditions';
+                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+              },
               child: _row(icon: Icons.gavel_rounded, label: l.t('terms')),
             ),
 
@@ -252,7 +259,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
       ),
-    );
+    ),
+      );
   }
 
   // ── Editable info card — rectangular icon bg ─────────────────────────────

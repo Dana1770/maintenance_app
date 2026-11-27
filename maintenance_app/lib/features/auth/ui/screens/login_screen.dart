@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../logic/session_cubit.dart';
 import '../../../../core/di/odoo_cubit.dart';
@@ -8,7 +9,7 @@ import '../../../../core/helpers/db_helper.dart';
 import '../../../dashboard/ui/screens/dashboard_screen.dart';
 
 const _kDefaultUrl =
-    'https://odooprosys-alqased-main-27173048.dev.odoo.com/odoo';
+    'https://odooprosys-alqased-main-27173048.dev.odoo.com';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -99,55 +100,29 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 48),
+                const SizedBox(height: 56),
 
-                // ── Logo + Title ─────────────────────────────────────────
+                // ── Icon + Logo ───────────────────────────────────────────
                 Center(
                   child: Column(
                     children: [
-                      Container(
-                        width: 96, height: 96,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.10),
-                              blurRadius: 20,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(24),
-                          child: Image.asset(
-                            'assets/app_icon.png',
-                            width: 96, height: 96,
-                            fit: BoxFit.cover,
-                          ),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(28),
+                        child: Image.asset(
+                          'assets/icon.png',
+                          width: 110,
+                          height: 110,
+                          fit: BoxFit.cover,
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      Text(
-                        'Maintenance Pro',
-                        style: GoogleFonts.inter(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF111827),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Field Service Management',
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: const Color(0xFF9CA3AF),
-                        ),
+                      Image.asset(
+                        'assets/app_icon.png',
+                        height: 95,
+                        fit: BoxFit.contain,
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 40),
 
                 // ── Card: Fields + Button + Forgot ───────────────────────
                 Container(
@@ -253,7 +228,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: ElevatedButton(
                           onPressed: _loading ? null : _login,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.primary,
+                            backgroundColor: AppTheme.primaryLight2,
                             foregroundColor: Colors.white,
                             disabledBackgroundColor:
                             AppTheme.primary.withOpacity(0.6),
@@ -280,20 +255,21 @@ class _LoginScreenState extends State<LoginScreen> {
 
                       const SizedBox(height: 12),
 
-                      // Forgot password
-                      Center(
-                        child: TextButton(
-                          onPressed: () {},
-                          child: Text(
-                            'Forgot your password?',
-                            style: GoogleFonts.inter(
-                                fontSize: 13,
-                                color: const Color(0xFF9CA3AF),
-                                fontWeight: FontWeight.w500),
-                          ),
-                        ),
-                      ),
                     ],
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+
+                // ── Footer ───────────────────────────────────────────────
+                Center(
+                  child: Text(
+                    'Developed by ProSys Technology © 2026',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: const Color(0xFF9CA3AF),
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
 

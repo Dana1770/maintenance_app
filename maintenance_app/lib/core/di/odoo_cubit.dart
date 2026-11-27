@@ -1,11 +1,10 @@
 import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import './odoo_service.dart';
 import './timer_service.dart';
-
 enum LoadState { idle, loading, loaded, error }
 
-// ── State ─────────────────────────────────────────────────────────────────────
 
 class OdooState {
   final LoadState tasksState, customersState, sparePartsState, surveyState, requestsState;
@@ -75,7 +74,6 @@ class OdooState {
   );
 }
 
-// ── Cubit ─────────────────────────────────────────────────────────────────────
 
 class OdooCubit extends Cubit<OdooState> {
   OdooService? _service;
@@ -214,21 +212,138 @@ class OdooCubit extends Cubit<OdooState> {
       final isPortal = await _service!.checkIsPortalUser(_loggedUid!);
       final all      = await _service!.fetchMyTasks(_loggedUid!);
 
-      final periodic   = all.where((t) => _isTypeAny(t, ['periodic', 'دوري', 'دورية', 'صيانة دورية'])).toList();
-      final emergency  = all.where((t) => _isTypeAny(t, ['urgent', 'emergency', 'طارئ', 'طوارئ', 'عاجل']) || _isHighPriority(t)).toList();
-      final spareParts = all.where((t) => _isTypeAny(t, ['spare', 'قطع', 'spare parts'])).toList();
-      final survey     = all.where((t) => _isTypeAny(t, ['survey', 'satisfaction', 'استبيان'])).toList();
+
+      final visible = all.where(_shouldShowTask).toList();
+
+      final periodic   = visible.where((t) => _isTypeAny(t, ['periodic', 'دوري', 'دورية', 'صيانة دورية'])).toList();
+      final emergency  = visible.where((t) => _isTypeAny(t, ['urgent', 'emergency', 'طارئ', 'طوارئ', 'عاجل']) || _isHighPriority(t)).toList();
+      final spareParts = visible.where((t) => _isTypeAny(t, ['spare', 'قطع', 'spare parts'])).toList();
+      final survey     = visible.where((t) => _isTypeAny(t, ['survey', 'satisfaction', 'استبيان'])).toList();
 
       emit(state.copyWith(
         tasksState: LoadState.loaded, isPortalUser: isPortal,
-        debugLastFetch: 'portal=$isPortal → ${all.length} tasks',
-        myTasks: all, periodicTasks: periodic, emergencyTasks: emergency,
+        debugLastFetch: 'portal=$isPortal → ${all.length} tasks (${visible.length} visible after recurrence filter)',
+        myTasks: visible, periodicTasks: periodic, emergencyTasks: emergency,
         sparePartsTasks: spareParts, surveyTasks: survey,
       ));
     } on OdooException catch (e) {
       emit(state.copyWith(tasksState: LoadState.error, tasksError: e.message));
     } catch (e) {
       emit(state.copyWith(tasksState: LoadState.error, tasksError: e.toString()));
+    }
+  }
+
+  static bool _shouldShowTask(Map<String, dynamic> t) {
+    // ── 1. No planned date → unscheduled → always show ───────────────────────
+    final rawPlanned = t['planned_date_begin'];
+    if (rawPlanned == null || rawPlanned == false) return true;
+
+    // ── 2. Is task done? ──────────────────────────────────────────────────────
+    final stageRaw = t['stage_id'];
+    String stageName = '';
+    if (stageRaw is List && stageRaw.length > 1) {
+      stageName = (stageRaw[1] as String? ?? '').toLowerCase();
+    }
+    const doneKeywords = ['done', 'complet', 'finish', 'close', 'تنفيذ', 'منجز'];
+    final isDone = doneKeywords.any((kw) => stageName.contains(kw))
+        || t['is_closed'] == true;
+
+    if (!isDone) return true; // still pending → always show
+
+    // ── 3. Done — check recurrence ───────────────────────────────────────────
+    final rawInterval = t['repeat_interval'];
+    final repeatUnit  = (t['repeat_unit'] as String? ?? '').toLowerCase().trim();
+
+    final interval = rawInterval is int
+        ? rawInterval
+        : rawInterval is double
+            ? rawInterval.toInt()
+            : int.tryParse(rawInterval?.toString() ?? '') ?? 0;
+
+    // No recurrence → hide permanently
+    if (interval <= 0 || repeatUnit.isEmpty) return false;
+
+    // ── 4. Calculate next occurrence from planned_date ────────────────────────
+    // Logic: next_due = planned_date + (N * interval) where N = 1,2,3...
+    // We find the smallest N such that next_due > now, then check if previous
+    // occurrence (N-1) has passed — if yes, task is due again.
+    try {
+      final plannedDate = DateTime.parse(
+        rawPlanned.toString().replaceFirst(' ', 'T'),
+      ).toUtc();
+
+      final now = DateTime.now().toUtc();
+
+      // Check end date if set
+      final rawDeadline = t['date_deadline'];
+      DateTime? endDate;
+      if (rawDeadline != null && rawDeadline != false) {
+        try {
+          endDate = DateTime.parse(
+            rawDeadline.toString().replaceFirst(' ', 'T'),
+          ).toUtc();
+        } catch (_) {}
+      }
+
+      // Find next occurrence after now
+      DateTime nextDue = _addInterval(plannedDate, interval, repeatUnit, 1);
+
+      // If planned date itself is in the future, show task
+      if (plannedDate.isAfter(now)) return true;
+
+      // Walk through occurrences to find the current window
+      int n = 1;
+      while (!nextDue.isAfter(now)) {
+        n++;
+        nextDue = _addInterval(plannedDate, interval, repeatUnit, n);
+        // Safety: don't loop forever
+        if (n > 1000) break;
+      }
+
+      // nextDue is now the NEXT upcoming occurrence
+      // prevDue is the last occurrence that should have happened
+      final prevDue = _addInterval(plannedDate, interval, repeatUnit, n - 1);
+
+      // If end date passed, hide permanently
+      if (endDate != null && prevDue.isAfter(endDate)) return false;
+
+      // Task is due if prevDue <= now < nextDue
+      // (i.e., we're inside the current maintenance window)
+      // Since task is done, hide until nextDue arrives
+      if (now.isBefore(nextDue)) {
+        debugPrint('[Tasks] HIDE "${t['name']}" — next due ${nextDue.toIso8601String().substring(0, 10)}');
+        return false;
+      }
+
+      debugPrint('[Tasks] SHOW "${t['name']}" — overdue since ${prevDue.toIso8601String().substring(0, 10)}');
+      return true;
+    } catch (_) {
+      return true; // parse error → show (safe default)
+    }
+  }
+
+  /// Add N * interval to a date using proper calendar arithmetic
+  static DateTime _addInterval(DateTime base, int interval, String unit, int n) {
+    final total = interval * n;
+    switch (unit) {
+      case 'day':
+        return base.add(Duration(days: total));
+      case 'week':
+        return base.add(Duration(days: total * 7));
+      case 'month':
+        int year  = base.year  + (base.month + total - 1) ~/ 12;
+        int month = (base.month + total - 1) % 12 + 1;
+        int day   = base.day;
+        // Clamp day to valid range for month
+        final daysInMonth = DateUtils.getDaysInMonth(year, month);
+        if (day > daysInMonth) day = daysInMonth;
+        return DateTime.utc(year, month, day,
+            base.hour, base.minute, base.second);
+      case 'year':
+        return DateTime.utc(base.year + total, base.month, base.day,
+            base.hour, base.minute, base.second);
+      default:
+        return base.add(Duration(days: total));
     }
   }
 
@@ -259,6 +374,20 @@ class OdooCubit extends Cubit<OdooState> {
     } catch (e) {
       emit(state.copyWith(customersState: LoadState.error, customersError: e.toString()));
     }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchAllPartners() async {
+    if (_service == null) return [];
+    return _service!.fetchAllPartnersFromServer();
+  }
+
+  // Alias used by urgent_task_screen.dart
+  Future<Map<String, dynamic>> createUrgentTask({required int partnerId}) =>
+      createEmergencyTask(partnerId: partnerId);
+
+  Future<Map<String, dynamic>> createEmergencyTask({required int partnerId}) async {
+    if (_service == null) throw OdooException('Not connected');
+    return _service!.createEmergencyTask(partnerId: partnerId);
   }
 
   Future<void> fetchSpareParts() async {

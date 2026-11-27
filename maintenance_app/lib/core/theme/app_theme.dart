@@ -6,7 +6,7 @@ class AppTheme {
   static const Color primary     = Color(0xFFFF9800); // Orange #FF9800
   static const Color primaryDark = Color(0xFFF57C00); // Orange dark
   static const Color primaryLight = Color(0xFFFFE0B2); // Orange فاتح جداً (خلفيات)
-
+  static const Color primaryLight2 = Color(0xFFFCBE31);
   static const Color background = Color(0xFFF5F5F0);
   static const Color cardBg     = Color(0xFFFFFFFF);
   static const Color darkBg     = Color(0xFF1A1A2E);

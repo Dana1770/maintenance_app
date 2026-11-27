@@ -53,7 +53,9 @@ class AllTasksScreen extends StatelessWidget {
             style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
         centerTitle: true,
       ),
-      body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      body: SafeArea(
+          top: false,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (cName.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
@@ -236,7 +238,8 @@ class AllTasksScreen extends StatelessWidget {
                 ),
         ),
       ]),
-    );
+    ),
+      );
   }
 
   String _month(int m) => const ['','Jan','Feb','Mar','Apr','May','Jun',

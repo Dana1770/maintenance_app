@@ -96,7 +96,9 @@ class _MaintenanceRequestsScreenState
           ],
         ),
       ),
-      body: Column(children: [
+      body: SafeArea(
+          top: false,
+        child: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
           child: Container(
@@ -132,7 +134,8 @@ class _MaintenanceRequestsScreenState
           ),
         ),
       ]),
-    );
+    ),
+      );
   }
 
   // ── Tab 0 & 1 : project.task list ─────────────────────────────────────────

@@ -12,9 +12,11 @@ import '../../../../core/di/odoo_cubit.dart';
 import '../../../../core/di/timer_service.dart';
 import '../../../customers/ui/screens/periodic_customers_screen.dart';
 import '../../../customers/ui/screens/emergency_customers_screen.dart';
+import '../../../customers/ui/screens/create_emergency_task_screen.dart';
 import '../../../maintenance/ui/screens/maintenance_screen.dart';
 import '../../../profile/ui/screens/profile_screen.dart';
 import '../../../auth/ui/screens/login_screen.dart';
+import 'all_tasks_filter_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Strings helper – falls back to inline map so the screen works even if
@@ -24,7 +26,7 @@ class _S {
   final bool isAr;
   const _S(this.isAr);
 
-  String get welcomeTitle     => isAr ? 'مرحباً، Maintenance Pro' : 'Welcome, Maintenance Pro';
+  String get welcomeTitle     => isAr ? 'مرحباً، SPAREX' : 'Welcome, SPAREX';
   String get welcomeGreeting  => isAr ? '👋 أهلاً بك، {name}!'    : '👋 Hello, {name}!';
   String get welcomeSub       => isAr ? 'يوم سعيد وناجح في الصيانة اليوم.' : 'Have a great maintenance day!';
   String get todayGoals       => isAr ? 'أهداف اليوم'             : "Today's Goals";
@@ -36,6 +38,7 @@ class _S {
   String get periodic         => isAr ? 'صيانة دورية'              : 'Periodic';
   String get maintenanceLog   => isAr ? 'سجل الصيانة'              : 'Maintenance Log';
   String get viewAll          => isAr ? 'عرض الكل'                 : 'View All';
+  String get allTasks         => isAr ? 'كل المهام'                : 'All Tasks';
   String get responseTime     => isAr ? 'وقت الاستجابة'            : 'Response Time';
   String get tasks            => isAr ? 'المهام'                   : 'Tasks';
   String get schedule         => isAr ? 'الجدول'                   : 'Schedule';
@@ -132,10 +135,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         backgroundColor: const Color(0xFFF5F6FA),
         body: IndexedStack(
           index: _currentIndex,
-          children: const [
-            _DashboardTab(),
-            PeriodicCustomersScreen(),
-            ProfileScreen(),
+          children: [
+            _DashboardTab(onViewAll: () => setState(() => _currentIndex = 3)),
+            const PeriodicCustomersScreen(),
+            const ProfileScreen(),
+            const AllTasksFilterScreen(),
           ],
         ),
         bottomNavigationBar: _BottomNavBar(
@@ -153,14 +157,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
 //  Dashboard Tab — the actual dashboard content (previously _buildBody)
 // ─────────────────────────────────────────────────────────────────────────────
 class _DashboardTab extends StatefulWidget {
-  const _DashboardTab();
+  final VoidCallback onViewAll;
+  const _DashboardTab({required this.onViewAll});
   @override
   State<_DashboardTab> createState() => _DashboardTabState();
 }
 
 class _DashboardTabState extends State<_DashboardTab> {
-  bool _showAll = false;
-
   @override
   Widget build(BuildContext context) {
     final session  = context.watch<SessionCubit>();
@@ -171,12 +174,12 @@ class _DashboardTabState extends State<_DashboardTab> {
 
     return ListenableBuilder(
       listenable: TimerService.instance,
-      builder: (context, _) => _buildBody(context, s, isAr, session, odoo, _showAll),
+      builder: (context, _) => _buildBody(context, s, isAr, session, odoo),
     );
   }
 
   Widget _buildBody(BuildContext context, _S s, bool isAr,
-      SessionCubit session, OdooCubit odoo, bool showAll) {
+      SessionCubit session, OdooCubit odoo) {
     final total      = odoo.totalTasks;
     final done       = odoo.doneTasks;
     final emergency  = odoo.emergencyTasks.length;
@@ -192,9 +195,7 @@ class _DashboardTabState extends State<_DashboardTab> {
       ...odoo.emergencyTasks,
       ...odoo.periodicTasks,
     ];
-    final List<Map<String, dynamic>> allTasks = showAll
-        ? fullTasks
-        : fullTasks.take(4).toList();
+    final List<Map<String, dynamic>> allTasks = fullTasks.take(4).toList();
 
     return SafeArea(
       child: RefreshIndicator(
@@ -352,10 +353,26 @@ class _DashboardTabState extends State<_DashboardTab> {
                   const SizedBox(height: 16),
 
                   // ── Emergency & Periodic ──────────────────────────────
+                  // NOTE: Directionality(RTL) reverses Row children visually.
+                  // First child in RTL Row = appears on the RIGHT side.
+                  // AR: Emergency RIGHT, Periodic LEFT  → Emergency first
+                  // EN: Emergency RIGHT, Periodic LEFT  → Periodic first (LTR)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Row(
                       children: isAr ? [
+                        // RTL: first = visual RIGHT → Emergency right, Periodic left
+                        Expanded(child: _statCard(
+                          icon: Icons.emergency_rounded,
+                          iconColor: const Color(0xFFE53935),
+                          bg: const Color(0xFFFFF0F0),
+                          label: s.emergency,
+                          count: emergency,
+                          isAr: isAr,
+                          onTap: () => Navigator.push(context, MaterialPageRoute(
+                              builder: (_) => const CreateEmergencyTaskScreen())),
+                        )),
+                        const SizedBox(width: 12),
                         Expanded(child: _statCard(
                           icon: Icons.history_rounded,
                           iconColor: const Color(0xFF2196F3),
@@ -365,23 +382,10 @@ class _DashboardTabState extends State<_DashboardTab> {
                           isAr: isAr,
                           onTap: () => Navigator.push(context,
                               MaterialPageRoute(
-                                  builder: (_) =>
-                                  const PeriodicCustomersScreen())),
-                        )),
-                        const SizedBox(width: 12),
-                        Expanded(child: _statCard(
-                          icon: Icons.emergency_rounded,
-                          iconColor: const Color(0xFFE53935),
-                          bg: const Color(0xFFFFF0F0),
-                          label: s.emergency,
-                          count: emergency,
-                          isAr: isAr,
-                          onTap: () => Navigator.push(context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                  const EmergencyCustomersScreen())),
+                                  builder: (_) => const PeriodicCustomersScreen())),
                         )),
                       ] : [
+                        // LTR: first = visual LEFT → Emergency left, Periodic right
                         Expanded(child: _statCard(
                           icon: Icons.emergency_rounded,
                           iconColor: const Color(0xFFE53935),
@@ -389,10 +393,8 @@ class _DashboardTabState extends State<_DashboardTab> {
                           label: s.emergency,
                           count: emergency,
                           isAr: isAr,
-                          onTap: () => Navigator.push(context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                  const EmergencyCustomersScreen())),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(
+                              builder: (_) => const CreateEmergencyTaskScreen())),
                         )),
                         const SizedBox(width: 12),
                         Expanded(child: _statCard(
@@ -404,8 +406,7 @@ class _DashboardTabState extends State<_DashboardTab> {
                           isAr: isAr,
                           onTap: () => Navigator.push(context,
                               MaterialPageRoute(
-                                  builder: (_) =>
-                                  const PeriodicCustomersScreen())),
+                                  builder: (_) => const PeriodicCustomersScreen())),
                         )),
                       ],
                     ),
@@ -427,15 +428,28 @@ class _DashboardTabState extends State<_DashboardTab> {
                         ),
                         if (fullTasks.length > 4)
                           GestureDetector(
-                            onTap: () => setState(() => _showAll = !_showAll),
-                            child: Text(
-                              showAll
-                                  ? (isAr ? 'إظهار أقل' : 'Show Less')
-                                  : s.viewAll,
-                              style: _font(isAr,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.primary),
+                            onTap: widget.onViewAll,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primary.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Text(
+                                  s.viewAll,
+                                  style: _font(isAr,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primary),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  isAr ? Icons.chevron_right : Icons.chevron_right,
+                                  size: 16,
+                                  color: AppTheme.primary,
+                                ),
+                              ]),
                             ),
                           ),
                       ],
@@ -687,6 +701,11 @@ class _BottomNavBar extends StatelessWidget {
                   isActive: currentIndex == 1,
                   isAr: isAr,
                   onTap: () => onTap(1)),
+              _navItem(label: s.allTasks,
+                  icon: Icons.list_alt_rounded,
+                  isActive: currentIndex == 3,
+                  isAr: isAr,
+                  onTap: () => onTap(3)),
               _navItem(label: s.profile,
                   icon: Icons.person_outline_rounded,
                   isActive: currentIndex == 2,
@@ -808,9 +827,8 @@ class _AppDrawer extends StatelessWidget {
                 label: s.emergency,
                 onTap: () {
                   Navigator.pop(context);
-                  Navigator.push(context,
-                      MaterialPageRoute(
-                          builder: (_) => const EmergencyCustomersScreen()));
+                  Navigator.push(context, MaterialPageRoute(
+                          builder: (_) => const CreateEmergencyTaskScreen()));
                 }),
             _item(context,
                 icon: Icons.person_outline,

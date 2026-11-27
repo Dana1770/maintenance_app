@@ -14,6 +14,7 @@ import '../../../../core/shared_widgets/empty_state.dart';
 import '../../../../core/di/odoo_cubit.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/di/timer_service.dart';
+import '../../../../core/services/worksheet_pdf_service.dart';
 import '../../../auth/logic/language_cubit.dart';
 import '../../../maintenance/ui/screens/maintenance_screen.dart';
 import '../../../maintenance/ui/screens/all_tasks_screen.dart';
@@ -247,7 +248,9 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                   fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
           centerTitle: true,
         ),
-        body: SingleChildScrollView(
+        body: SafeArea(
+          top: false,
+        child: SingleChildScrollView(
         child: Column(children: [
 
           Container(
@@ -475,6 +478,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
 
           const SizedBox(height: 24),
         ]),
+      ),
       ),
       ),
     );
@@ -1208,11 +1212,11 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
         ]),
       );
 
-  // Send WhatsApp: if signature exists → share image directly to WhatsApp
+  // Send WhatsApp: generate maintenance checksheet PDF and share
   Future<void> _sendWhatsApp(Map<String, dynamic>? task) async {
     if (task == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('No task found to send signature.',
+        content: Text('No task selected.',
             style: GoogleFonts.inter(fontSize: 13)),
         backgroundColor: Colors.orange.shade700,
         behavior: SnackBarBehavior.floating,
@@ -1221,12 +1225,13 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
       return;
     }
 
-    // Show loading while fetching signature
+    // Show loading spinner
     bool spinnerOpen = true;
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator(color: AppTheme.primary)),
+      builder: (_) => const Center(
+          child: CircularProgressIndicator(color: AppTheme.primary)),
     );
     void closeSpinner() {
       if (spinnerOpen && mounted) {
@@ -1235,43 +1240,59 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
       }
     }
 
-    // Fetch signature bytes for THIS task only — signatures are per-task.
-    Uint8List? sigBytes;
-    final taskId = (task['id'] as int?) ?? 0;
     try {
-      final odoo = context.read<OdooCubit>();
-      sigBytes = await odoo.service?.fetchSignatureBytes(taskId);
-    } catch (_) {}
+      final odoo   = context.read<OdooCubit>();
+      final taskId = (task['id'] as int?) ?? 0;
 
-    closeSpinner();
-    if (!mounted) return;
+      // Fetch worksheet values for this task
+      final wsResult = await odoo.service?.fetchWorksheetForTask(taskId);
 
-    // No signature found
-    if (sigBytes == null || sigBytes.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('No signature available for task #$taskId.',
-            style: GoogleFonts.inter(fontSize: 13)),
-        backgroundColor: Colors.orange.shade700,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ));
-      return;
-    }
+      closeSpinner();
+      if (!mounted) return;
 
-    // Save to temp file and share directly to WhatsApp
-    try {
-      final dir  = await getTemporaryDirectory();
-      final file = File('${dir.path}/signature_task_$taskId.png');
-      await file.writeAsBytes(sigBytes);
+      if (wsResult == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('No worksheet found for task #$taskId.',
+              style: GoogleFonts.inter(fontSize: 13)),
+          backgroundColor: Colors.orange.shade700,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ));
+        return;
+      }
 
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'image/png')],
-        text: 'Customer signature — Task #$taskId',
+      // Get field definitions and record values
+      final fieldDefs = wsResult['fields'] as Map<String, dynamic>? ?? {};
+      final record    = wsResult['record'] as Map<String, dynamic>? ?? {};
+
+      // Build proper values map — ensure booleans are real bools
+      final pdfVals = <String, dynamic>{};
+      fieldDefs.forEach((fname, defRaw) {
+        final ftype = (defRaw as Map)['type']?.toString() ?? 'char';
+        final val   = record[fname];
+        if (ftype == 'boolean') {
+          pdfVals[fname] = val == true;
+        } else {
+          pdfVals[fname] = val ?? false;
+        }
+      });
+
+      debugPrint('[PDF from customer] fieldDefs: ${fieldDefs.length}, '
+          'trueCount: ${pdfVals.values.where((v) => v == true).length}');
+
+      // Generate PDF and share
+      await WorksheetPdfService.generateAndShare(
+        worksheetValues: pdfVals,
+        task: task,
+        context: context,
+        fieldDefs: fieldDefs,
       );
+
     } catch (e) {
+      closeSpinner();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed to share signature.',
+          content: Text('Failed to generate PDF: $e',
               style: GoogleFonts.inter(fontSize: 13)),
           backgroundColor: Colors.red.shade600,
           behavior: SnackBarBehavior.floating,

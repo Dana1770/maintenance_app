@@ -34,7 +34,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
     super.dispose();
   }
 
-  
   void _addToCart(Map<String, dynamic> product) {
     final id = product['id'];
     final existing = _cart.where((i) => i.product['id'] == id).toList();
@@ -68,7 +67,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
     } catch (_) {}
   }
 
-  
   Future<void> _done() async {
     if (_cart.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -192,7 +190,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start,
             children: [
 
-          
           if (_cart.isNotEmpty) ...[
             const SizedBox(height: 16),
             Padding(
@@ -209,7 +206,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
 
           const SizedBox(height: 16),
 
-          
           GestureDetector(
             onTap: _pickProduct,
             child: Container(
@@ -245,7 +241,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
 
           const SizedBox(height: 20),
 
-          
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
@@ -280,7 +275,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
 
           const SizedBox(height: 20),
 
-          
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
@@ -344,7 +338,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
 
           const SizedBox(height: 32),
 
-          
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: SizedBox(
@@ -388,7 +381,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
     );
   }
 
-  
   Widget _cartItemRow(_CartItem item) {
     final name = item.product['name']?.toString() ?? 'Part';
     return Container(
@@ -410,7 +402,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
         ),
         const SizedBox(width: 12),
 
-        
         Expanded(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -431,7 +422,6 @@ class _AddSparePartScreenState extends State<AddSparePartScreen> {
           ],
         )),
 
-        
         Row(children: [
           _qtyBtn(Icons.remove, () {
             setState(() {

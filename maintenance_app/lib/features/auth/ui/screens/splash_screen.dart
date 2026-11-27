@@ -90,7 +90,8 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
+      body: SafeArea(
+        child: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -108,57 +109,43 @@ class _SplashScreenState extends State<SplashScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // ── Logo image ────────────────────────────────────────
+                  // ── Icon (no white background) ────────────────────────
                   ScaleTransition(
                     scale: _logoScale,
                     child: FadeTransition(
                       opacity: _logoFade,
-                      child: AnimatedBuilder(
-                        animation: _shimmer,
-                        builder: (_, child) => Container(
-                          width: 120, height: 120,
-                          decoration: BoxDecoration(
-                            color: AppTheme.primary,
-                            borderRadius: BorderRadius.circular(36),
-                            boxShadow: [BoxShadow(
-                              color: AppTheme.primary.withOpacity(0.3 + _shimmer.value * 0.25),
-                              blurRadius: 30 + _shimmer.value * 20,
-                              spreadRadius: 2 + _shimmer.value * 4,
-                            )],
-                          ),
-                          child: child,
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(36),
-                          child: Image.asset(
-                            'assets/app_icon.png',
-                            width: 120, height: 120,
-                            fit: BoxFit.cover,
-                          ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(28),
+                        child: Image.asset(
+                          'assets/icon.png',
+                          width: 110,
+                          height: 110,
+                          fit: BoxFit.cover,
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 36),
+                  const SizedBox(height: 20),
 
-                  // ── Text ──────────────────────────────────────────────
+                  // ── App name ──────────────────────────────────────────
                   SlideTransition(
                     position: _textSlide,
                     child: FadeTransition(
                       opacity: _textFade,
                       child: Column(children: [
-                        Text('Maintenance',
-                            style: GoogleFonts.inter(
-                                fontSize: 38, fontWeight: FontWeight.w900,
-                                color: Colors.white, letterSpacing: 0.5)),
+                        Image.asset(
+                          'assets/app_icon.png',
+                          height: 92,
+                          fit: BoxFit.contain,
+                        ),
                         const SizedBox(height: 8),
                         AnimatedBuilder(
                           animation: _shimmer,
-                          builder: (_, __) => Text('Powered by Odoo',
+                          builder: (_, __) => Text('Spare Parts & Field Service',
                               style: GoogleFonts.inter(
-                                  fontSize: 14, fontWeight: FontWeight.w500,
+                                  fontSize: 13, fontWeight: FontWeight.w400,
                                   color: Colors.white.withOpacity(0.55 + _shimmer.value * 0.3),
-                                  letterSpacing: 1.4)),
+                                  letterSpacing: 0.5)),
                         ),
                       ]),
                     ),
@@ -187,7 +174,8 @@ class _SplashScreenState extends State<SplashScreen>
           ],
         ),
       ),
-    );
+    ),
+      );
   }
 }
 

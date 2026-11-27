@@ -65,8 +65,10 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
     for (final task in tasks) {
       final partner = task['partner_id'];
       if (partner == null || partner == false) continue;
-      final id   = (partner as List)[0] as int;
-      final name = partner[1].toString();
+      final partnerList = partner as List;
+      if (partnerList.length < 2) continue;
+      final id   = partnerList[0] as int;
+      final name = partnerList[1].toString();
       if (!seen.containsKey(id)) {
         final full = odoo.customers.where((c) => c['id'] == id).toList();
         seen[id] = full.isNotEmpty
@@ -97,7 +99,8 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
       _currentTasks(odoo).where((t) {
         final p = t['partner_id'];
         if (p == null || p == false) return false;
-        return (p as List)[0] == partnerId;
+        final pList = p as List;
+        return pList.isNotEmpty && pList[0] == partnerId;
       }).toList();
 
   Color _badgeColor() {
@@ -131,7 +134,9 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
         backgroundColor: Colors.white,
         showBack: false,
       ),
-      body: Column(
+      body: SafeArea(
+          top: false,
+        child: Column(
         children: [
 
           // ── Search bar + filter selector (same row) ─────────────────
@@ -194,7 +199,7 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
                   elevation: 4,
                   itemBuilder: (_) => [
                     _filterMenuItem('periodic',    'Periodic',    AppTheme.primary,             Icons.autorenew),
-                    _filterMenuItem('emergency',   'Emergency',   const Color(0xFFFF5722),       Icons.warning_amber_rounded),
+                    // _filterMenuItem('emergency',   'Emergency',   const Color(0xFFFF5722),       Icons.warning_amber_rounded), // EMERGENCY — commented out
                     // _filterMenuItem('survey',      'Survey',      AppTheme.success,        Icons.rate_review_outlined),    // SURVEY — commented out
                     // _filterMenuItem('spare_parts', 'Spare Parts', const Color(0xFF3F51B5), Icons.build_outlined), // SPARE PARTS — commented out
                   ],
@@ -305,7 +310,8 @@ class _TaskCustomersScreenState extends State<TaskCustomersScreen> {
           ),
           ) ],
       ),
-    );
+    ),
+      );
   }
 
   Widget _emptyState(OdooCubit odoo) {
@@ -400,9 +406,11 @@ class _CustomerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name     = customer['name']?.toString() ?? 'Unknown';
+    final name     = (customer['name']?.toString() ?? '').trim().isEmpty
+        ? 'Unknown'
+        : customer['name'].toString().trim();
     final initials = name.isNotEmpty
-        ? name.split(' ').take(2).map((w) => w[0].toUpperCase()).join()
+        ? name.split(' ').where((w) => w.isNotEmpty).take(2).map((w) => w[0].toUpperCase()).join()
         : '?';
 
     return GestureDetector(

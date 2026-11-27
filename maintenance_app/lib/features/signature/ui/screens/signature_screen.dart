@@ -137,7 +137,9 @@ class _SignatureScreenState extends State<SignatureScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: Column(
+      body: SafeArea(
+          top: false,
+        child: Column(
         children: [
           Container(
             width: double.infinity,
@@ -283,7 +285,8 @@ class _SignatureScreenState extends State<SignatureScreen> {
           ),
         ],
       ),
-    );
+    ),
+      );
   }
 }
 

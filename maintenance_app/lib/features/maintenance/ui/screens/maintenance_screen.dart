@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/services/worksheet_pdf_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/di/odoo_cubit.dart';
 import '../../../../core/l10n/app_localizations.dart';
@@ -625,7 +626,10 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           final def   = fieldDefs[key] as Map?;
           final ftype = def?['type']?.toString() ?? 'char';
           final val   = record?[key];
-          if (ftype == 'boolean') continue;
+          if (ftype == 'boolean') {
+            // DO NOT skip — boolean values need to be in _worksheetValues
+            continue;
+          }
           final text = (val == null || val == false) ? '' : val.toString();
           if (!_worksheetCtrls.containsKey(key)) {
             _worksheetCtrls[key] = TextEditingController();
@@ -633,13 +637,28 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           _worksheetCtrls[key]!.text = text;
         }
 
+        // Build initial values map — include ALL fields especially booleans
+        final initialValues = <String, dynamic>{};
+        if (record != null) {
+          for (final key in fieldDefs.keys) {
+            final def   = fieldDefs[key] as Map?;
+            final ftype = def?['type']?.toString() ?? 'char';
+            final val   = record[key];
+            if (ftype == 'boolean') {
+              // Explicitly cast to bool — false if null
+              initialValues[key] = val == true;
+            } else {
+              initialValues[key] = val;
+            }
+          }
+        }
+
         if (mounted) setState(() {
           _worksheetModel     = model;
           _worksheetTaskField = taskField;
           _worksheetRecordId  = record?['id'] as int?;
           _worksheetFieldDefs = fieldDefs;
-          _worksheetValues    = record != null
-              ? Map<String, dynamic>.from(record) : {};
+          _worksheetValues    = initialValues;
         });
       } else {
         if (mounted) setState(() {
@@ -805,13 +824,17 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
       });
       if (values.isNotEmpty) {
         try {
-          await odoo.service!.saveWorksheetValues(
+          final savedId = await odoo.service!.saveWorksheetValues(
             model: _worksheetModel!,
             taskField: _worksheetTaskField!,
             taskId: _taskId,
             values: values,
             existingRecordId: _worksheetRecordId,
           );
+          // Store the record id so subsequent saves use write not create
+          if (savedId != null && _worksheetRecordId == null) {
+            if (mounted) setState(() => _worksheetRecordId = savedId);
+          }
         } catch (_) {}
       }
       return;
@@ -1567,6 +1590,9 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
       ));
 
       await odoo.fetchMyTasks();
+      // Small delay to ensure Odoo commits the stage change before re-fetching
+      await Future.delayed(const Duration(milliseconds: 800));
+      await odoo.fetchMyTasks();
       if (mounted) Navigator.pop(context); 
     }
   }
@@ -1853,6 +1879,43 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
         centerTitle: true,
         
         actions: [
+          // ── WhatsApp PDF share ──────────────────────────────────────────
+          if (_worksheetModel != null && _worksheetValues.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.share_rounded, color: Color(0xFF25D366)),
+              tooltip: 'Share as PDF',
+              onPressed: () async {
+                try {
+                  // Save first to ensure server is up to date
+                  await _saveWorksheetToOdoo();
+                  await Future.delayed(const Duration(milliseconds: 300));
+
+                  final pdfVals = Map<String, dynamic>.from(_worksheetValues);
+                  final pdfDefs = Map<String, dynamic>.from(_worksheetFieldDefs);
+                  debugPrint('[PDF] fieldDefs count: ${pdfDefs.length}');
+                  debugPrint('[PDF] worksheetValues count: ${pdfVals.length}');
+                  final trueCount = pdfVals.values.where((v) => v == true).length;
+                  debugPrint('[PDF] true values: $trueCount');
+                  pdfVals.forEach((k, v) {
+                    if (v == true) debugPrint('[PDF] TRUE: $k');
+                  });
+
+                  await WorksheetPdfService.generateAndShare(
+                    worksheetValues: pdfVals,
+                    task: widget.task,
+                    context: context,
+                    fieldDefs: Map<String, dynamic>.from(_worksheetFieldDefs),
+                  );
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text('PDF error: $e'),
+                      backgroundColor: Colors.red,
+                    ));
+                  }
+                }
+              },
+            ),
           if (started && !paused)
             Padding(
               padding: const EdgeInsets.only(right: 16),
@@ -1876,7 +1939,9 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
             ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: SafeArea(
+          top: false,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
 
@@ -2238,7 +2303,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> {
           const SizedBox(height: 32),
         ]),
       ),
-    );
+    ),
+      );
   }
 
   Widget _buildTimerCard(bool started, bool paused, AppLocalizations l) {

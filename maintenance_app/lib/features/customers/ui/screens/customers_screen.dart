@@ -88,7 +88,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: SafeArea(
+          top: false,
+        child: Column(
         children: [
           if (odoo.customersState == LoadState.error)
             ErrorBanner(
@@ -240,7 +242,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
         ],
       ),
 
-    );
+    ),
+      );
   }
 
   int _taskCountForKey(String key, OdooCubit odoo) {
@@ -274,7 +277,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
       final allCustomerTasks = odoo.myTasks.where((t) {
         final pt = t['partner_id'];
-        return pt is List && pt[0] == id;
+        return pt is List && pt.isNotEmpty && pt[0] == id;
       }).toList();
 
       List<Map<String, dynamic>> filteredTasks;

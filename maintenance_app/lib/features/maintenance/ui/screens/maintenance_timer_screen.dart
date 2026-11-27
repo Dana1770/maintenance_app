@@ -59,7 +59,9 @@ class _MaintenanceTimerScreenState extends State<MaintenanceTimerScreen> {
                 color: AppTheme.textDark)),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
+      body: SafeArea(
+          top: false,
+        child: SingleChildScrollView(
         child: Column(
           children: [
             const SizedBox(height: 30),
@@ -237,7 +239,8 @@ class _MaintenanceTimerScreenState extends State<MaintenanceTimerScreen> {
           ],
         ),
       ),
-    );
+    ),
+      );
   }
 
   Widget _buildInfoRow(

@@ -21,7 +21,9 @@ class AboutScreen extends StatelessWidget {
       child: Scaffold(
         backgroundColor: AppTheme.background,
         appBar: AppNavBar(title: l.t('about_app'), backgroundColor: AppTheme.background),
-        body: SingleChildScrollView(
+        body: SafeArea(
+          top: false,
+        child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _HeroCard(isAr: isAr),
@@ -69,6 +71,7 @@ class AboutScreen extends StatelessWidget {
             const SizedBox(height: 28),
           ]),
         ),
+      ),
       ),
     );
   }
@@ -144,7 +147,7 @@ class _VersionCard extends StatelessWidget {
             style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textGrey, fontWeight: FontWeight.w600)),
         const SizedBox(height: 3),
         Text('v1.0.0', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-        Text(isAr ? 'مدعوم بنظام Odoo ERP' : 'Powered by Odoo ERP',
+        Text(isAr ? 'تم التطوير بواسطة Prosys © 2026' : 'Developed by Prosys © 2026',
             style: GoogleFonts.inter(fontSize: 12, color: AppTheme.primary, fontWeight: FontWeight.w600)),
       ]),
     ]),

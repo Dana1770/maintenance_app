@@ -301,10 +301,12 @@ class OdooService {
       ['id', 'name', 'stage_id', 'project_id', 'partner_id', 'user_ids',
         'date_deadline', 'priority', 'description', 'fs_task_type_id',
         'planned_date_begin', 'fsm_location_id', 'total_hours_spent',
-        'timer_start', 'date_start', 'active'],
+        'timer_start', 'date_start', 'active',
+        'repeat', 'repeat_interval', 'repeat_unit', 'date_last_stage_update'],
       ['id', 'name', 'stage_id', 'project_id', 'partner_id', 'user_ids',
         'date_deadline', 'priority', 'description', 'fs_task_type_id',
-        'planned_date_begin', 'active'],
+        'planned_date_begin', 'active',
+        'repeat', 'repeat_interval', 'repeat_unit'],
       ['id', 'name', 'stage_id', 'project_id', 'partner_id', 'user_ids',
         'date_deadline', 'priority', 'description', 'active'],
       ['id', 'name', 'stage_id', 'project_id', 'partner_id', 'user_ids',
@@ -789,14 +791,14 @@ class OdooService {
     };
   }
 
-  Future<bool> saveWorksheetValues({
+  Future<int?> saveWorksheetValues({
     required String model,
     required String taskField,
     required int taskId,
     required Map<String, dynamic> values,
     int? existingRecordId,
   }) async {
-    if (values.isEmpty) return false;
+    if (values.isEmpty) return null;
 
     try {
       final res = await http.post(
@@ -821,7 +823,8 @@ class OdooService {
         if (decoded['error'] == null && decoded['result'] != null) {
           final result = decoded['result'] as Map<String, dynamic>;
           if (result['success'] == true) {
-            return true;
+            // Return the record_id from the server response
+            return result['record_id'] as int?;
           }
         }
       }
@@ -829,21 +832,23 @@ class OdooService {
     }
 
     if (_isPortalUser) {
-      return false;
+      return null;
     }
 
+    // Fallback ORM: write if existing, create if first time
     try {
       if (existingRecordId != null) {
         await callMethod(model: model, method: 'write',
             args: [[existingRecordId], values]);
+        return existingRecordId;
       } else {
+        // First save — create the record
         final newId = await callMethod(model: model, method: 'create',
-            args: [{'x_project_task_id': taskId, ...values}]);
-        return newId != null;
+            args: [{taskField: taskId, ...values}]);
+        return newId as int?;
       }
-      return true;
     } catch (_) {}
-    return false;
+    return null;
   }
 
   Future<List<Map<String, dynamic>>> fetchEquipment() => searchRead(
@@ -2306,6 +2311,55 @@ class OdooService {
     }
 
     return null;
+  }
+
+  /// Fetch ALL customers via /fsm/all_partners (sudo on server side)
+  Future<List<Map<String, dynamic>>> fetchAllPartnersFromServer() async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/fsm/all_partners'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (_sessionId != null) 'Cookie': 'session_id=$_sessionId',
+        },
+        body: jsonEncode({
+          'jsonrpc': '2.0', 'method': 'call', 'id': 1,
+          'params': {},
+        }),
+      ).timeout(const Duration(seconds: 30));
+
+      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+      final result  = decoded['result'] as Map<String, dynamic>? ?? {};
+      final list    = result['partners'] as List? ?? [];
+      return list.cast<Map<String, dynamic>>();
+    } catch (e) {
+      print('[OdooService] fetchAllPartnersFromServer error: $e');
+      return [];
+    }
+  }
+
+  /// Create emergency task for [partnerId]
+  Future<Map<String, dynamic>> createEmergencyTask({
+    required int partnerId,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/fsm/task/create_emergency'),
+      headers: {
+        'Content-Type': 'application/json',
+        if (_sessionId != null) 'Cookie': 'session_id=$_sessionId',
+      },
+      body: jsonEncode({
+        'jsonrpc': '2.0', 'method': 'call', 'id': 1,
+        'params': {'partner_id': partnerId},
+      }),
+    ).timeout(const Duration(seconds: 20));
+
+    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    final result  = decoded['result'] as Map<String, dynamic>? ?? {};
+    if (result['success'] == true) {
+      return result['task'] as Map<String, dynamic>;
+    }
+    throw OdooException(result['error']?.toString() ?? 'Failed to create emergency task');
   }
 
 }
